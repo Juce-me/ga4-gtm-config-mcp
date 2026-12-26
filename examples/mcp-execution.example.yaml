@@ -11,8 +11,11 @@
 #   accounts/0000000                             -> your GTM account resource name
 #   accounts/0000000/containers/0000000          -> your GTM container resource name
 #
-# This file is byte-for-byte the validator's known-good fixture, so it passes
-# `validate_mcp_execution_spec` as-is. It runs in dry_run mode and never publishes.
+# This file passes `validate_mcp_execution_spec` as-is (checked by
+# tests/spec.validation.test.ts). It runs in dry_run mode and never publishes.
+#
+# Custom event triggers match on event_name alone, so page views and other events need
+# separate dataLayer event names: here "pageview" and "userevent".
 ---
 status: planned
 type: ga4_gtm_mcp_execution_spec
@@ -86,10 +89,6 @@ gtm_web:
     - "Referrer"
 
   data_layer_variables:
-    - name: "DLV - event_type"
-      data_layer_variable_name: "event_type"
-      version: 2
-      purpose: "trigger filter only"
     - name: "DLV - event_name"
       data_layer_variable_name: "event_name"
       version: 2
@@ -108,28 +107,20 @@ gtm_web:
       purpose: "logical page name only when approved"
 
   triggers:
-    - name: "CE - userevent - pageview"
+    - name: "CE - pageview"
       type: "custom_event"
-      event_name: "userevent"
-      filters:
-        - variable: "DLV - event_type"
-          operator: "equals"
-          value: "pageview"
+      event_name: "pageview"
 
-    - name: "CE - userevent - event"
+    - name: "CE - userevent"
       type: "custom_event"
       event_name: "userevent"
-      filters:
-        - variable: "DLV - event_type"
-          operator: "equals"
-          value: "event"
 
   tags:
     - name: "GA4 - Page View"
       type: "ga4_event"
       measurement_id: "G-XXXXXXX000"
       event_name: "page_view"
-      trigger: "CE - userevent - pageview"
+      trigger: "CE - pageview"
       params:
         page_name: "{{DLV - userParams.page_name}}"
 
@@ -137,7 +128,7 @@ gtm_web:
       type: "ga4_event"
       measurement_id: "G-XXXXXXX000"
       event_name: "{{DLV - event_name}}"
-      trigger: "CE - userevent - event"
+      trigger: "CE - userevent"
       params:
         feature_name: "{{DLV - feature_name}}"
         screen_name: "{{DLV - screen_name}}"

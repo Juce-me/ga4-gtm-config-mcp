@@ -22,6 +22,17 @@ describe("validateSpec", () => {
     expect(r.errors).toEqual([]);
   });
 
+  it("passes the shipped example, with one distinct existing trigger per tag", async () => {
+    const spec = await readSpec("examples/mcp-execution.example.yaml");
+    const r = validateSpec(spec);
+    expect(r.errors).toEqual([]);
+    expect(r.ok).toBe(true);
+
+    const { triggers, tags } = spec.gtm_web;
+    expect(new Set(triggers.map((t) => t.event_name)).size).toBe(triggers.length);
+    expect(tags.map((t) => t.trigger).sort()).toEqual(triggers.map((t) => t.name).sort());
+  });
+
   it("rejects custom event triggers with any filter condition", async () => {
     const spec = await validSpec();
     spec.gtm_web.triggers[1]!.filters = [{ variable: "DLV - event_type", operator: "equals", value: "event" }];

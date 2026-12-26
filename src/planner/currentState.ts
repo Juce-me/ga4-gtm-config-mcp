@@ -137,30 +137,18 @@ export function toCurrentState(raw: {
 // We extract arg0 (stripping {{ }}) as the variable name and arg1 as the value.
 // If the shape doesn't match (e.g., no parameter array), we produce a best-effort
 // entry with empty strings so the diff at least sees the entity as present.
+// The event name is the first plain "_event equals" condition in a customEvent
+// trigger's customEventFilter; every other condition stays a filter.
 function normalizeGtmTrigger(t: AnyObj): NormalizedGtm["triggers"][number] {
-  const rawFilters = [
-    ...(Array.isArray(t["customEventFilter"]) ? t["customEventFilter"] as AnyObj[] : []),
-    ...(Array.isArray(t["filter"]) ? t["filter"] as AnyObj[] : []),
+  const customEventFilters = toConditions(t["customEventFilter"]);
+  const eventIndex = str(t["type"]) === "customEvent"
+    ? customEventFilters.findIndex((f) => f.variable === "_event" && f.operator === "equals")
+    : -1;
+  const eventName = customEventFilters[eventIndex]?.value;
+  const filters = [
+    ...customEventFilters.filter((_, i) => i !== eventIndex),
+    ...toConditions(t["filter"]),
   ];
-
-  let eventName: string | undefined;
-  const filters = rawFilters.flatMap((f) => {
-    const params = f["parameter"] as AnyObj[] | undefined;
-    // The spec cannot express negated or case-insensitive conditions, so give them
-    // operator names that never match a desired one and surface as drift.
-    const op = (getParam(params, "negate") === "true" ? "not_" : "")
-      + apiTypeToOperator(str(f["type"]))
-      + (getParam(params, "ignore_case") === "true" ? "_ignore_case" : "");
-    // arg0 typically contains "{{VariableName}}" — strip the mustache delimiters
-    const arg0Raw = getParam(params, "arg0");
-    const variable = arg0Raw.replace(/^\{\{/, "").replace(/\}\}$/, "");
-    const value = getParam(params, "arg1");
-    if (variable === "_event" && op === "equals") {
-      eventName = value;
-      return [];
-    }
-    return [{ variable, operator: op, value }];
-  });
 
   return {
     kind: "gtm_trigger" as const,
@@ -171,6 +159,21 @@ function normalizeGtmTrigger(t: AnyObj): NormalizedGtm["triggers"][number] {
       filters,
     },
   };
+}
+
+function toConditions(raw: unknown): NormalizedGtm["triggers"][number]["config"]["filters"] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as AnyObj[]).map((f) => {
+    const params = f["parameter"] as AnyObj[] | undefined;
+    // The spec cannot express negated or case-insensitive conditions, so give them
+    // operator names that never match a desired one and surface as drift.
+    const operator = (getParam(params, "negate") === "true" ? "not_" : "")
+      + apiTypeToOperator(str(f["type"]))
+      + (getParam(params, "ignore_case") === "true" ? "_ignore_case" : "");
+    // arg0 typically contains "{{VariableName}}" — strip the mustache delimiters
+    const variable = getParam(params, "arg0").replace(/^\{\{/, "").replace(/\}\}$/, "");
+    return { variable, operator, value: getParam(params, "arg1") };
+  });
 }
 
 // ─── Tag normalization ────────────────────────────────────────────────────────

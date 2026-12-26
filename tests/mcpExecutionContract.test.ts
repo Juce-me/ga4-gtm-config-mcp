@@ -103,7 +103,7 @@ describe("MCP execution contract", () => {
       type: "customEvent",
       customEventFilter: [
         {
-          type: "EQUALS",
+          type: "equals",
           parameter: [
             { type: "template", key: "arg0", value: "{{_event}}" },
             { type: "template", key: "arg1", value: "pageview" },

@@ -62,7 +62,7 @@ describe("desired→GTM payload shapes", () => {
     expect(payload.type).toBe("customEvent");
     expect(payload.customEventFilter).toEqual([
       {
-        type: "EQUALS",
+        type: "equals",
         parameter: [
           { type: "template", key: "arg0", value: "{{_event}}" },
           { type: "template", key: "arg1", value: "userevent" },
@@ -71,14 +71,14 @@ describe("desired→GTM payload shapes", () => {
     ]);
     expect(payload.filter).toEqual([
       {
-        type: "EQUALS",
+        type: "equals",
         parameter: [
           { type: "template", key: "arg0", value: "{{DLV - event_type}}" },
           { type: "template", key: "arg1", value: "pageview" },
         ],
       },
     ]);
-    expect(payload.customEventFilter[0]!.type).toBe("EQUALS");
+    expect(payload.customEventFilter[0]!.type).toBe("equals");
   });
 
   it("tag: GA4 - Page View body has eventName + measurementIdOverride + extra params and trigger ID", () => {

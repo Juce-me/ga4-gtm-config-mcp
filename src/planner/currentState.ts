@@ -1,4 +1,5 @@
 import type { NormalizedState, NormalizedGtm } from "./desiredState.js";
+import { apiTypeToOperator } from "./triggerOperators.js";
 
 // ─── Loose input types (raw Google API responses) ─────────────────────────────
 // We use `unknown`-based helpers rather than strict googleapis types so this
@@ -15,15 +16,6 @@ function getParam(params: unknown, key: string): string {
   const p = (params as AnyObj[]).find((x) => x["key"] === key);
   return p ? str(p["value"]) : "";
 }
-
-// ─── Operator mapping: GTM API uppercase → spec lowercase ─────────────────────
-const OPERATOR_MAP: Record<string, string> = {
-  EQUALS: "equals",
-  CONTAINS: "contains",
-  STARTS_WITH: "starts_with",
-  ENDS_WITH: "ends_with",
-  MATCHES_REGEX: "matches_regex",
-};
 
 const API_TRIGGER_TYPE_MAP: Record<string, string> = {
   customEvent: "custom_event",
@@ -141,7 +133,7 @@ export function toCurrentState(raw: {
 //   - customEventFilter (for customEvent triggers)
 //   - filter (for DOM-ready, window-loaded, etc.)
 // Each condition entry looks like:
-//   { type: "EQUALS", parameter: [{ key: "arg0", value: "{{DLV - x}}" }, { key: "arg1", value: "y" }] }
+//   { type: "equals", parameter: [{ key: "arg0", value: "{{DLV - x}}" }, { key: "arg1", value: "y" }] }
 // We extract arg0 (stripping {{ }}) as the variable name and arg1 as the value.
 // If the shape doesn't match (e.g., no parameter array), we produce a best-effort
 // entry with empty strings so the diff at least sees the entity as present.
@@ -153,8 +145,12 @@ function normalizeGtmTrigger(t: AnyObj): NormalizedGtm["triggers"][number] {
 
   let eventName: string | undefined;
   const filters = rawFilters.flatMap((f) => {
-    const op = OPERATOR_MAP[str(f["type"])] ?? str(f["type"]).toLowerCase();
     const params = f["parameter"] as AnyObj[] | undefined;
+    // The spec cannot express negated or case-insensitive conditions, so give them
+    // operator names that never match a desired one and surface as drift.
+    const op = (getParam(params, "negate") === "true" ? "not_" : "")
+      + apiTypeToOperator(str(f["type"]))
+      + (getParam(params, "ignore_case") === "true" ? "_ignore_case" : "");
     // arg0 typically contains "{{VariableName}}" — strip the mustache delimiters
     const arg0Raw = getParam(params, "arg0");
     const variable = arg0Raw.replace(/^\{\{/, "").replace(/\}\}$/, "");

@@ -7,7 +7,7 @@ import { buildGtm } from "../gtm/tagManagerClient.js";
 import { publishVersion } from "../gtm/publish.js";
 import { gatePublish } from "../safety/publishGuards.js";
 import { MCPError } from "../utils/errors.js";
-import { audit } from "../safety/auditLog.js";
+import { assertAuditWritable, tryAudit } from "../safety/auditLog.js";
 import type { ToolMeta } from "../safety/toolMetadataGuards.js";
 
 export function registerPublishTools(server: McpServer, registered: ToolMeta[]) {
@@ -43,16 +43,18 @@ export function registerPublishTools(server: McpServer, registered: ToolMeta[]) 
           unresolved_validation_errors: validation.errors.length,
         });
         if (!gate.ok) {
-          await audit("publish_blocked", { container_id, reasons: gate.reasons });
+          const audit_warning = await tryAudit("publish_blocked", { container_id, reasons: gate.reasons });
           throw new MCPError("PUBLISH_BLOCKED", "Publish gate blocked", {
             reasons: gate.reasons,
             validation_errors: validation.errors,
+            audit_warning,
           });
         }
+        await assertAuditWritable();
         const gtm = await buildGtm("publish");
         const result = await publishVersion(gtm, account_id, container_id, version_id);
-        await audit("publish_succeeded", { container_id, version_id });
-        return { content: [{ type: "text", text: JSON.stringify({ published: result }, null, 2) }] };
+        const audit_warning = await tryAudit("publish_succeeded", { container_id, version_id });
+        return { content: [{ type: "text", text: JSON.stringify({ published: result, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };

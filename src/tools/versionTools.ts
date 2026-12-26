@@ -8,7 +8,7 @@ import { createVersion } from "../gtm/versions.js";
 import { manualValidationChecklist } from "../gtm/preview.js";
 import { gateVersionCreation } from "../safety/versionGuards.js";
 import { MCPError } from "../utils/errors.js";
-import { audit } from "../safety/auditLog.js";
+import { assertAuditWritable, tryAudit } from "../safety/auditLog.js";
 import type { ToolMeta } from "../safety/toolMetadataGuards.js";
 
 export function registerVersionTools(server: McpServer, registered: ToolMeta[]) {
@@ -42,19 +42,22 @@ export function registerVersionTools(server: McpServer, registered: ToolMeta[]) 
           unresolved_validation_errors: validation.errors.length,
         });
         if (!gate.ok) {
-          await audit("version_blocked", { container_id, reasons: gate.reasons });
+          const audit_warning = await tryAudit("version_blocked", { container_id, reasons: gate.reasons });
           throw new MCPError("VERSION_CREATION_BLOCKED", "Version creation gate blocked", {
             reasons: gate.reasons,
             validation_errors: validation.errors,
+            audit_warning,
           });
         }
+        await assertAuditWritable();
         const gtm = await buildGtm("version");
         const created = await createVersion(gtm, account_id, container_id, workspace_id, version_name, notes);
-        await audit("version_created", { container_id, workspace_id });
+        const audit_warning = await tryAudit("version_created", { container_id, workspace_id });
         return { content: [{ type: "text", text: JSON.stringify({
           version: created,
           manualValidationChecklist: manualValidationChecklist(),
           note: "Workspace was removed by this operation (GTM behavior). Publish remains blocked.",
+          audit_warning,
         }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {

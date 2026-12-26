@@ -166,7 +166,7 @@ Each guard is a pure, unit-tested function; the apply/gated tools layer them def
 - **Write payload guardrails** — non-dry-run apply converts normalized desired state into GA Admin / GTM API request bodies at the write boundary, including GTM trigger-ID resolution for tags. Tags with unresolved trigger names are blocked before any tag write.
 - **Dangerous-tool revalidation** — container-version creation and publish re-run semantic validation against the current spec before any Google API call.
 - **Dry-run default** — every write tool defaults to `dry_run: true`, making zero API write calls until explicitly disabled.
-- **Audit log** — one JSON line per safety event to `.audit/audit-YYYY-MM-DD.log` (gitignored), every payload passed through the redactor.
+- **Audit log** — one JSON line per safety event to `<package root>/.audit/audit-YYYY-MM-DD.log` (gitignored) regardless of the working directory, every payload passed through the redactor. Write tools check that the log is writable before any Google API call.
 
 ## 9. Known limitations
 
@@ -183,6 +183,8 @@ Each guard is a pure, unit-tested function; the apply/gated tools layer them def
 - **ADC is unavailable or invalid** — run the documented `npm run login` form appropriate to the credential source, or configure a valid standard ADC source with `GOOGLE_APPLICATION_CREDENTIALS`, then restart the MCP host.
 - **GA4/GTM returns `PERMISSION_DENIED` or a target is not visible** — inspect only a sanitized reason. A `403` may mean a missing GA4/GTM role, insufficient OAuth scope, a disabled API, consumer/quota policy, or organization policy. A `404` may mean the target ID is wrong or invisible to the ADC identity. OAuth scopes and ADC do not add GA4/GTM product access.
 - **`PERMISSION_DENIED` mentioning `INCLUDE_PUBLISH_SCOPE`** — you requested a publish-scoped operation without `INCLUDE_PUBLISH_SCOPE=1`. This is intentional; set it only if you mean to allow publishing.
+- **`PERMISSION_DENIED` with `reason: "audit_log_unavailable"`** — the local audit log is not writable and no Google write was made. Make `<package root>/.audit` writable by the user running the server, then retry.
+- **`audit_warning` in a tool response** — the reported outcome stands, but its audit event was not recorded. If the tool succeeded, the change was accepted by Google: do not retry it because of the warning. Keep any returned IDs and fix access to `<package root>/.audit`.
 - **`VERSION_CREATION_BLOCKED` / `PUBLISH_BLOCKED`** — the response lists every unmet condition. Resolve all of them (spec flag, approval token, report paths, environment) — there is no single override.
 - **`WORKSPACE_UNSAFE`** — you targeted `workspaceId: "0"` or the default workspace. Create or target a dedicated non-live workspace.
 - **`get_gtm_preview_info` returns only a checklist with a `note`** — the GTM API was unreachable (e.g. auth not configured). The manual checklist is still valid; configure credentials to get live workspace metadata.

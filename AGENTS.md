@@ -151,7 +151,7 @@ This is an execution layer, not an analytics planner. It must not invent events,
 - Source: `src/` — subdirs `utils/` (errors, redact, stableJson, logger, names), `spec/` (zod schema, readSpec, validateSpec, summarize), `safety/` (9 guards), `auth/` (scope tiers, ADC auth factory, auth status check, setup wizard), `ga4/` (Admin client + read/upsert wrappers), `gtm/` (Tag Manager client + read/upsert/version/preview/publish wrappers), `planner/` (desiredState, currentState, diff, applyPlan), `tools/` (13 MCP tool registrations).
 - Tests: `tests/` (vitest), with `tests/fixtures/specs/*.yaml` for spec fixtures.
 - Build output: `dist/` (gitignored).
-- Audit log: `.audit/audit-YYYY-MM-DD.log` (gitignored; one JSON line per safety event, written through `utils/redact`).
+- Audit log: `<package root>/.audit/audit-YYYY-MM-DD.log` regardless of working directory (gitignored; one JSON line per safety event, written through `utils/redact`).
 - Docs: `docs/AGENTS.md` defines agent work artifact rules; agent artifacts live under `docs/agents/features/`, `docs/agents/prompts/`, `docs/agents/bugfixes/`, `docs/agents/reviews/`. `postmortem/` contains the postmortem workflow.
 
 ### Conventions

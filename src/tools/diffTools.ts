@@ -19,7 +19,7 @@ import { listVariables } from "../gtm/variables.js";
 import { listTriggers } from "../gtm/triggers.js";
 import { listTags } from "../gtm/tags.js";
 import { MCPError } from "../utils/errors.js";
-import { audit } from "../safety/auditLog.js";
+import { tryAudit } from "../safety/auditLog.js";
 import type { ToolMeta } from "../safety/toolMetadataGuards.js";
 
 export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
@@ -86,7 +86,7 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
         }
         const diff = diffStates(desired, current);
 
-        await audit("diff_generated", {
+        const audit_warning = await tryAudit("diff_generated", {
           spec_path,
           ga4_property_id,
           gtm_container_id: container_id,
@@ -94,7 +94,7 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
           counts: { creates: diff.creates.length, updates: diff.updates.length, unchanged: diff.unchanged.length, blocked: diff.blocked.length },
         });
 
-        return { content: [{ type: "text", text: JSON.stringify({ property: property.name, live_custom_event_trigger_conditions: customEventConditionCounts(current.gtm.triggers), diff }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ property: property.name, live_custom_event_trigger_conditions: customEventConditionCounts(current.gtm.triggers), diff, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };

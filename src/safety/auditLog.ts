@@ -1,15 +1,12 @@
-import { appendFile, mkdir, open } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, open, rm } from "node:fs/promises";
 import { MCPError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { redact } from "../utils/redact.js";
 import { AUDIT_DIR } from "./auditDir.js";
 
 export type AuditEvent =
-  | "spec_loaded"
-  | "validation_passed"
-  | "validation_failed"
   | "diff_generated"
-  | "workspace_capacity_checked"
   | "workspace_created"
   | "workspace_reused"
   | "workspace_blocked"
@@ -42,11 +39,28 @@ export async function audit(event: AuditEvent, payload: Record<string, unknown> 
   await appendFile(auditFile(), line, "utf8");
 }
 
+// Opening the log can succeed on a full disk, so write and flush real data to a separate file.
+async function probeStorage(): Promise<void> {
+  const path = `${AUDIT_DIR}/.probe-${randomUUID()}`;
+  const probe = await open(path, "wx");
+  try {
+    await probe.writeFile("audit storage probe\n");
+    await probe.sync();
+  } finally {
+    try {
+      await probe.close();
+    } finally {
+      await rm(path, { force: true });
+    }
+  }
+}
+
 /** Preflight for write tools: call before the first Google API call. */
 export async function assertAuditWritable(): Promise<void> {
   try {
     await mkdir(AUDIT_DIR, { recursive: true });
     await (await open(auditFile(), "a")).close();
+    await probeStorage();
   } catch (e) {
     throw new MCPError("PERMISSION_DENIED", "The local audit log is not writable, so no Google write was made", {
       reason: "audit_log_unavailable",

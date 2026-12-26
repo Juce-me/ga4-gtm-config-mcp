@@ -20,8 +20,6 @@ import { listVariables } from "../gtm/variables.js";
 import { listTriggers } from "../gtm/triggers.js";
 import { listTags } from "../gtm/tags.js";
 
-export type { ToolMeta };
-
 export function registerReadTools(server: McpServer, registered: ToolMeta[]) {
   const description =
     "[read-only] Loads and returns the parsed mcp-execution.yaml at the given path. Does not call any Google API.";

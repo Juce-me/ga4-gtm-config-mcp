@@ -1,11 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIT_DIR } from "../src/safety/auditDir.js";
+import { audit } from "../src/safety/auditLog.js";
 import { registerApplyTools } from "../src/tools/applyTools.js";
+import { registerDiffTools } from "../src/tools/diffTools.js";
 import { registerPublishTools } from "../src/tools/publishTools.js";
 import { registerVersionTools } from "../src/tools/versionTools.js";
+import { removeAuditDir, replaceAuditDirWithFile } from "./setup/auditCleanup.js";
+import { diskFull } from "./setup/diskFull.js";
+import { makeScratchDir } from "./setup/scratchDir.js";
 
 const mocks = vi.hoisted(() => ({
   execution: {} as Record<string, unknown>,
@@ -25,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   publishVersion: vi.fn(),
 }));
 
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const { withDiskFull } = await import("./setup/diskFull.js");
+  return withDiskFull(await importOriginal<typeof import("node:fs/promises")>());
+});
 vi.mock("../src/spec/readSpec.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/spec/readSpec.js")>();
   return {
@@ -36,6 +44,8 @@ vi.mock("../src/spec/readSpec.js", async (importOriginal) => {
 });
 vi.mock("../src/gtm/tagManagerClient.js", () => ({ buildGtm: mocks.buildGtm }));
 vi.mock("../src/ga4/adminClient.js", () => ({ buildGa4Admin: mocks.buildGa4Admin }));
+vi.mock("../src/ga4/properties.js", () => ({ readProperty: async () => ({ name: "properties/000000000" }) }));
+vi.mock("../src/ga4/streams.js", () => ({ listDataStreams: async () => [] }));
 vi.mock("../src/gtm/workspaces.js", () => ({
   findByName: mocks.findByName,
   createWorkspace: mocks.createWorkspace,
@@ -61,7 +71,7 @@ vi.mock("../src/gtm/versions.js", () => ({ createVersion: mocks.createVersion })
 vi.mock("../src/gtm/publish.js", () => ({ publishVersion: mocks.publishVersion }));
 
 const VALID_SPEC = "tests/fixtures/specs/valid-web-dry-run.yaml";
-const reportDir = mkdtempSync(join(tmpdir(), "ga4-gtm-report-"));
+const reportDir = makeScratchDir("report-");
 const PASSED_REPORT = join(reportDir, "validation.txt");
 writeFileSync(PASSED_REPORT, "passed");
 
@@ -94,6 +104,7 @@ const server = {
   },
 };
 registerApplyTools(server as never, []);
+registerDiffTools(server as never, []);
 registerVersionTools(server as never, []);
 registerPublishTools(server as never, []);
 
@@ -102,15 +113,9 @@ async function call(name: string, args: Record<string, unknown>) {
   return { isError: result.isError, body: JSON.parse(result.content[0]!.text) };
 }
 
-// A regular file at the directory path makes every audit write fail, for any user.
-function breakAudit() {
-  rmSync(AUDIT_DIR, { recursive: true, force: true });
-  writeFileSync(AUDIT_DIR, "");
-}
-
 function breakAuditThenReturn<T>(value: T) {
   return async () => {
-    breakAudit();
+    replaceAuditDirWithFile();
     return value;
   };
 }
@@ -119,7 +124,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(process.stderr, "write").mockReturnValue(true);
   vi.stubEnv("INCLUDE_PUBLISH_SCOPE", "1");
-  rmSync(AUDIT_DIR, { recursive: true, force: true });
+  removeAuditDir();
   mocks.execution = { create_container_version_allowed: true, publish_allowed: true };
   mocks.buildGtm.mockResolvedValue({});
   mocks.buildGa4Admin.mockResolvedValue({});
@@ -138,6 +143,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  diskFull.active = false;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -147,7 +153,7 @@ afterAll(() => {
 });
 
 describe("audit log unavailable before a write tool starts", () => {
-  it.each([
+  const cases: Array<[string, Record<string, unknown>]> = [
     ["create_gtm_workspace", createWorkspaceArgs],
     ["apply_gtm_workspace_changes", applyGtmArgs],
     ["apply_gtm_workspace_changes", { ...applyGtmArgs, dry_run: true }],
@@ -155,9 +161,9 @@ describe("audit log unavailable before a write tool starts", () => {
     ["apply_ga4_admin_changes", { ...applyGa4Args, dry_run: true }],
     ["create_gtm_container_version_gated", versionArgs],
     ["publish_gtm_version_gated", publishArgs],
-  ])("%s makes no Google call (%#)", async (name, args) => {
-    breakAudit();
+  ];
 
+  async function expectNoGoogleCall(name: string, args: Record<string, unknown>, cause: string) {
     const { isError, body } = await call(name, args);
 
     for (const [key, mock] of Object.entries(mocks)) {
@@ -166,8 +172,25 @@ describe("audit log unavailable before a write tool starts", () => {
     expect(isError).toBe(true);
     expect(body.error).toMatchObject({
       code: "PERMISSION_DENIED",
-      details: { reason: "audit_log_unavailable" },
+      details: { reason: "audit_log_unavailable", cause },
     });
+  }
+
+  it.each(cases)("%s makes no Google call (%#)", async (name, args) => {
+    replaceAuditDirWithFile();
+    await expectNoGoogleCall(name, args, "EEXIST");
+  });
+
+  it.each(cases)("%s makes no Google call when storage is exhausted (%#)", async (name, args) => {
+    await audit("diff_generated");
+    const [log] = readdirSync(AUDIT_DIR);
+    const before = readFileSync(join(AUDIT_DIR, log!), "utf8");
+
+    diskFull.active = true;
+    await expectNoGoogleCall(name, args, "ENOSPC");
+
+    expect(readdirSync(AUDIT_DIR)).toEqual([log]);
+    expect(readFileSync(join(AUDIT_DIR, log!), "utf8")).toBe(before);
   });
 });
 
@@ -200,6 +223,26 @@ describe("audit log lost while Google accepts the change", () => {
   });
 });
 
+describe("audit log unavailable for the diff tool", () => {
+  it("returns the diff with audit_warning and no local path", async () => {
+    const args = { ...container, spec_path: VALID_SPEC, workspace_id: "3", ga4_property_id: "properties/000000000" };
+    const healthy = await call("diff_ga4_gtm_state", args);
+    expect(healthy.isError).toBeUndefined();
+    expect(healthy.body.diff.creates.length).toBeGreaterThan(0);
+    expect(healthy.body).not.toHaveProperty("audit_warning");
+
+    replaceAuditDirWithFile();
+    const { isError, body } = await call("diff_ga4_gtm_state", args);
+
+    expect(isError).toBeUndefined();
+    const { audit_warning, ...rest } = body;
+    expect(audit_warning).toEqual(expect.any(String));
+    expect(rest).toEqual(healthy.body);
+    expect(JSON.stringify(body)).not.toContain(AUDIT_DIR);
+    expect(JSON.stringify(body)).not.toContain(process.cwd());
+  });
+});
+
 describe("audit log unavailable when a gate blocks", () => {
   it.each([
     ["create_gtm_container_version_gated", { ...versionArgs, approval_token: "", workspace_id: "0" }, "VERSION_CREATION_BLOCKED"],
@@ -211,7 +254,7 @@ describe("audit log unavailable when a gate blocks", () => {
     expect(healthy.body.error.details.reasons).toHaveLength(3);
     expect(healthy.body.error.details).not.toHaveProperty("audit_warning");
 
-    breakAudit();
+    replaceAuditDirWithFile();
     const { isError, body } = await call(name, args);
 
     expect(isError).toBe(true);
@@ -237,7 +280,7 @@ describe("audit log unavailable when a gate blocks", () => {
     ["apply_gtm_workspace_changes", { ...applyGtmArgs, spec_path: "tests/fixtures/specs/invalid-ua-fields.yaml" }, "SPEC_INVALID"],
     ["apply_ga4_admin_changes", { ...applyGa4Args, spec_path: "tests/fixtures/specs/invalid-ua-fields.yaml" }, "SPEC_INVALID"],
   ])("%s reports the earlier check first (%#)", async (name, args, code) => {
-    breakAudit();
+    replaceAuditDirWithFile();
     const { body } = await call(name, args);
     expect(body.error.code).toBe(code);
   });

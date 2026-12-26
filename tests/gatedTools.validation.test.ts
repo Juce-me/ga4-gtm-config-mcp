@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { makeScratchDir } from "./setup/scratchDir.js";
 
 const invalidSpec = {
   execution: {
@@ -44,7 +45,10 @@ function fakeServer() {
 }
 
 describe("gated tool validation", () => {
+  let scratch: string;
+
   beforeEach(() => {
+    scratch = makeScratchDir("gated-tools-");
     vi.resetModules();
     vi.doMock("../src/spec/readSpec.js", () => ({
       readSpec: vi.fn(async () => invalidSpec),
@@ -60,7 +64,7 @@ describe("gated tool validation", () => {
     vi.doUnmock("../src/gtm/versions.js");
     vi.doUnmock("../src/gtm/publish.js");
     vi.unstubAllEnvs();
-    rmSync("tests/.tmp-gated-tools", { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   });
 
   it("create_gtm_container_version_gated blocks a semantically invalid spec before calling GTM", async () => {
@@ -86,8 +90,7 @@ describe("gated tool validation", () => {
   });
 
   it("publish_gtm_version_gated blocks a semantically invalid spec before calling GTM", async () => {
-    mkdirSync("tests/.tmp-gated-tools", { recursive: true });
-    writeFileSync("tests/.tmp-gated-tools/validation.txt", "passed", "utf8");
+    writeFileSync(`${scratch}/validation.txt`, "passed", "utf8");
     vi.stubEnv("INCLUDE_PUBLISH_SCOPE", "1");
     const publishVersion = vi.fn(async () => ({ containerVersion: { name: "v1" } }));
     vi.doMock("../src/gtm/publish.js", () => ({ publishVersion }));
@@ -101,7 +104,7 @@ describe("gated tool validation", () => {
       container_id: "accounts/1/containers/2",
       version_id: "7",
       approval_token: "token",
-      validation_report_path: "tests/.tmp-gated-tools/validation.txt",
+      validation_report_path: `${scratch}/validation.txt`,
       environment: "prod",
       operator_requested_publish: true,
     });

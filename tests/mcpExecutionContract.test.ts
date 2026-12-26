@@ -36,6 +36,7 @@ function makeContractWriters(calls: WriteCall[]): Writers {
       const idByName = new Map([
         ["CE - userevent", "101"],
         ["CE - pageview", "102"],
+        ["CE - coreWebVitals", "103"],
       ]);
       calls.push({ kind: "gtm_trigger", name: String(payload.name), payload });
       return { action: "create", entity: { ...payload, triggerId: idByName.get(String(payload.name)) } };
@@ -43,6 +44,10 @@ function makeContractWriters(calls: WriteCall[]): Writers {
     upsertTag: async (_unused, _workspaceRef, payload) => {
       calls.push({ kind: "gtm_tag", name: String(payload.name), payload });
       return { action: "create", entity: payload };
+    },
+    importTemplate: async (_unused, _workspaceRef, template) => {
+      calls.push({ kind: "gtm_template", name: String(template.galleryRepository), payload: template });
+      return { action: "create", entity: { containerId: "2", templateId: "9", galleryReference: { galleryTemplateId: "NF7PV" } } };
     },
     enableBuiltIn: async (_unused, _workspaceRef, name) => {
       calls.push({ kind: "gtm_built_in_variable", name: String(name), payload: { name } });

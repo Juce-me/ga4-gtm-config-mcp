@@ -46,7 +46,7 @@ function readOperator(apiType: string): string | undefined {
 function diffTrigger(desired: Trigger, stored: Record<string, unknown>) {
   return diffStates({
     ga4: { customDimensions: [], customMetrics: [], keyEvents: [] },
-    gtm: { builtInVariables: [], variables: [], triggers: [desired], tags: [] },
+    gtm: { templates: [], builtInVariables: [], variables: [], triggers: [desired], tags: [] },
   }, currentWithTrigger(stored));
 }
 

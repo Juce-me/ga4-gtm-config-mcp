@@ -20,6 +20,7 @@ vi.mock("../src/gtm/builtInVariables.js", () => ({ listBuiltInVariables: async (
 vi.mock("../src/gtm/variables.js", () => ({ listVariables: async () => [] }));
 vi.mock("../src/gtm/triggers.js", () => ({ listTriggers: async () => live.triggers }));
 vi.mock("../src/gtm/tags.js", () => ({ listTags: async () => [] }));
+vi.mock("../src/gtm/templates.js", () => ({ listTemplates: async () => [] }));
 
 const scratch = makeScratchDir("diff-");
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -101,7 +102,9 @@ describe("diff_ga4_gtm_state custom event condition exceptions", () => {
       { name: "CE - live click", conditions: 2 },
       { name: "CE - live plain", conditions: 1 },
     ]);
-    expect(body.diff.creates.map((e: { name: string }) => e.name)).toContain("CE - metrics");
+    expect(body.diff.creates.map((e: { name: string }) => e.name)).toEqual(
+      expect.arrayContaining(["CE - metrics", "CE - coreWebVitals"]),
+    );
     expect(auditEntries()).toEqual([
       expect.objectContaining({ event: "diff_generated", custom_event_condition_exceptions_used: used }),
     ]);

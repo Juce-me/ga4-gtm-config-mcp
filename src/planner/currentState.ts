@@ -1,5 +1,12 @@
 import type { NormalizedState, NormalizedGtm } from "./desiredState.js";
 import { apiTypeToOperator } from "./triggerOperators.js";
+import {
+  ALL_PAGES_TRIGGER,
+  CORE_WEB_VITALS_TAG_TYPE,
+  galleryTemplateName,
+  isCoreWebVitalsTemplate,
+  templateTagType,
+} from "./coreWebVitals.js";
 
 // ─── Loose input types (raw Google API responses) ─────────────────────────────
 // We use `unknown`-based helpers rather than strict googleapis types so this
@@ -36,6 +43,7 @@ export function toCurrentState(raw: {
     keyEvents: AnyObj[];
   };
   gtm: {
+    templates?: AnyObj[];
     builtInVariables: AnyObj[];
     variables: AnyObj[];
     triggers: AnyObj[];
@@ -86,13 +94,33 @@ export function toCurrentState(raw: {
     ),
   };
 
-  const triggerNameById = new Map(
-    raw.gtm.triggers
+  const triggerNameById = new Map<string, string>([
+    [ALL_PAGES_TRIGGER.id, ALL_PAGES_TRIGGER.name],
+    ...raw.gtm.triggers
       .map((t) => [str(t["triggerId"]), str(t["name"])] as const)
       .filter(([id, name]) => id && name),
+  ]);
+
+  const rawTemplates = raw.gtm.templates ?? [];
+  const coreWebVitalsTypes = new Set(
+    rawTemplates.filter(isCoreWebVitalsTemplate).map(templateTagType),
   );
 
   const gtm = {
+    // Only gallery imports can be matched; templates written in the container are ignored.
+    templates: sortByName(
+      rawTemplates.flatMap((t) => {
+        const ref = t["galleryReference"] as AnyObj | null | undefined;
+        if (!ref) return [];
+        const galleryOwner = str(ref["owner"]);
+        const galleryRepository = str(ref["repository"]);
+        return [{
+          kind: "gtm_template" as const,
+          name: galleryTemplateName(galleryOwner, galleryRepository),
+          config: { galleryOwner, galleryRepository, gallerySha: str(ref["version"]) },
+        }];
+      }),
+    ),
     builtInVariables: sortByName(
       raw.gtm.builtInVariables.map((b) => ({
         kind: "gtm_built_in_variable" as const,
@@ -121,7 +149,7 @@ export function toCurrentState(raw: {
       raw.gtm.triggers.map((t) => normalizeGtmTrigger(t)),
     ),
     tags: sortByName(
-      raw.gtm.tags.map((tg) => normalizeGtmTag(tg, triggerNameById)),
+      raw.gtm.tags.map((tg) => normalizeGtmTag(tg, triggerNameById, coreWebVitalsTypes)),
     ),
   };
 
@@ -180,7 +208,12 @@ function toConditions(raw: unknown): NormalizedGtm["triggers"][number]["config"]
 // GA4 event tags store their parameters in a flat `parameter` array.
 // We pull out eventName and measurementId by key, then collect the remainder
 // into `params`. Trigger IDs are resolved through the workspace trigger list.
-function normalizeGtmTag(tg: AnyObj, triggerNameById: Map<string, string>): NormalizedGtm["tags"][number] {
+function normalizeGtmTag(
+  tg: AnyObj,
+  triggerNameById: Map<string, string>,
+  coreWebVitalsTypes: Set<string | undefined>,
+): NormalizedGtm["tags"][number] {
+  const type = str(tg["type"]);
   const params = tg["parameter"] as AnyObj[] | undefined;
   const eventName = getParam(params, "eventName");
   const measurementId = getParam(params, "measurementIdOverride") || getParam(params, "measurementId");
@@ -206,7 +239,7 @@ function normalizeGtmTag(tg: AnyObj, triggerNameById: Map<string, string>): Norm
     kind: "gtm_tag" as const,
     name: str(tg["name"]),
     config: {
-      tagType: API_TAG_TYPE_MAP[str(tg["type"])] ?? str(tg["type"]),
+      tagType: coreWebVitalsTypes.has(type) ? CORE_WEB_VITALS_TAG_TYPE : API_TAG_TYPE_MAP[type] ?? type,
       ...(measurementId ? { measurementId } : {}),
       eventName,
       trigger: resolveFirstTriggerName(tg["firingTriggerId"], triggerNameById),

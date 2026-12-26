@@ -80,13 +80,13 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 - Aliases: "Desired-state normalizer" in [src/planner/desiredState.ts](../src/planner/desiredState.ts) `toDesiredState`.
 - Entry points: [src/planner/desiredState.ts](../src/planner/desiredState.ts) `toDesiredState`, `NormalizedState`, `NormalizedGa4`, `NormalizedGtm`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `diff_ga4_gtm_state`; [src/tools/applyTools.ts](../src/tools/applyTools.ts) `gtmOnlyDesired`, `ga4OnlyDesired`.
 - Contracts and tests: [tests/planner.desiredState.test.ts](../tests/planner.desiredState.test.ts) sorted, repeatable output from the valid fixture; [README.md](../README.md) `1. What this does / does not do`.
-- Relationships: consumes Execution spec.
+- Relationships: consumes Execution spec; depends on Core Web Vitals setup.
 - ownership: unknown.
 - Verified on 2026-12-26.
 
 ## Current state
 
-- Meaning: Raw GA4 and GTM list responses normalized into the desired-state model, with tag trigger IDs resolved to names and the event name taken from the first plain event-name equality in a customEvent trigger while every other condition stays a filter; only a tag's first firing trigger is kept.
+- Meaning: Raw GA4 and GTM list responses normalized into the desired-state model, with tag trigger IDs resolved to names and the event name taken from the first plain event-name equality in a customEvent trigger while every other condition stays a filter; only a tag's first firing trigger is kept, and of the custom templates only gallery imports are.
 - Aliases: "live" in [src/tools/diffTools.ts](../src/tools/diffTools.ts) `live_custom_event_trigger_conditions`.
 - Entry points: [src/planner/currentState.ts](../src/planner/currentState.ts) `toCurrentState`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `diff_ga4_gtm_state`; [src/tools/applyTools.ts](../src/tools/applyTools.ts) `apply_gtm_workspace_changes`, `apply_ga4_admin_changes`.
 - Contracts and tests: [tests/planner.currentState.test.ts](../tests/planner.currentState.test.ts) event name, trigger name and tag parameter resolution; [tests/triggerRules.test.ts](../tests/triggerRules.test.ts) which conditions become the event name; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) operator reads, including legacy uppercase types and negated or case-insensitive conditions.
@@ -96,7 +96,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 ## State diff
 
-- Meaning: A pure comparison by entity name that sorts desired entities into creates, updates and unchanged; current-only entities are ignored, and skipped, blocked and warnings are always returned empty.
+- Meaning: A pure comparison by entity name that sorts desired entities into creates, updates and unchanged; current-only entities are ignored, an installed gallery template at another version yields a warning rather than an update, and skipped and blocked are always returned empty.
 - Aliases: "change set" in [README.md](../README.md) `Workflows`.
 - Entry points: [src/planner/diff.ts](../src/planner/diff.ts) `diffStates`, `Diff`, `DiffEntity`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `registerDiffTools`, `diff_ga4_gtm_state`.
 - Contracts and tests: [tests/diff.test.ts](../tests/diff.test.ts) classification and stable ordering; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) triggers written by this server diff as unchanged; no direct test found for a tag round trip; [tests/diffTools.test.ts](../tests/diffTools.test.ts) covers the diff tool handler's custom event exceptions, and [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) covers it when auditing fails.
@@ -106,7 +106,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 ## Apply plan
 
-- Meaning: Runs diff creates and updates through injected writers, with triggers before tags; dry run calls no writer, and a failed entity is reported as blocked while the rest continue, so a partial apply is possible.
+- Meaning: Runs diff creates and updates through injected writers, with templates and triggers before tags; dry run calls no writer, and a failed entity is reported as blocked while the rest continue, so a partial apply is possible.
 - Aliases: "apply orchestrator" in [src/planner/diff.ts](../src/planner/diff.ts) `Diff`.
 - Entry points: [src/planner/applyPlan.ts](../src/planner/applyPlan.ts) `applyPlan`, `Writers`, `ApplyPlanInput`, `ApplyPlanResult`; [src/tools/applyTools.ts](../src/tools/applyTools.ts) `apply_gtm_workspace_changes`, `apply_ga4_admin_changes`.
 - Contracts and tests: [tests/planner.applyPlan.test.ts](../tests/planner.applyPlan.test.ts) dry run, write order, trigger ID resolution and blocked outcomes; [tests/mcpExecutionContract.test.ts](../tests/mcpExecutionContract.test.ts) spec-to-writer payload flow; [README.md](../README.md) `8. Safety rules`.
@@ -116,11 +116,21 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 ## API payloads
 
-- Meaning: Maps normalized entities to GA4 Admin and Tag Manager request bodies, including trigger operator names; an unmapped operator or a tag's unresolved trigger throws.
+- Meaning: Maps normalized entities to GA4 Admin and Tag Manager request bodies, including trigger operator names; an unmapped operator, a tag's unresolved trigger or a missing Core Web Vitals template throws.
 - Aliases: "Write payload guardrails" in [README.md](../README.md) `8. Safety rules`.
 - Entry points: [src/planner/apiPayloads.ts](../src/planner/apiPayloads.ts) `desiredCustomDimensionToGa4Payload`, `desiredCustomMetricToGa4Payload`, `desiredKeyEventToGa4Payload`, `desiredBuiltInVariableToGtmType`, `desiredVariableToGtmPayload`, `desiredTriggerToGtmPayload`, `desiredTagToGtmPayload`; [src/planner/triggerOperators.ts](../src/planner/triggerOperators.ts) `operatorToApiType`, `apiTypeToOperator`.
 - Contracts and tests: [tests/gtmPayloads.test.ts](../tests/gtmPayloads.test.ts) payload shapes; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) operator mapping in both directions; [tests/mcpExecutionContract.test.ts](../tests/mcpExecutionContract.test.ts) payloads that reach the writers.
 - Relationships: consumes Desired state; depends on MCPError.
+- ownership: unknown.
+- Verified on 2026-12-26.
+
+## Core Web Vitals setup
+
+- Meaning: The fixed set of GTM entities added to every web container unless the spec opts out: a pinned gallery template, its collector tag on the built-in All Pages trigger, and the variables, trigger and tag that send LCP, INP and CLS to GA4; it is skipped with a warning when another live tag already uses the template.
+- Aliases: "Core Web Vitals" in [README.md](../README.md) `7.6 Core Web Vitals`; "core_web_vitals" in [src/spec/mcpExecutionSpec.schema.ts](../src/spec/mcpExecutionSpec.schema.ts) `core_web_vitals`.
+- Entry points: [src/planner/coreWebVitals.ts](../src/planner/coreWebVitals.ts) `coreWebVitalsEntities`, `deferToExistingCollector`, `templateTagType`, `CORE_WEB_VITALS_TEMPLATE`; [src/gtm/templates.ts](../src/gtm/templates.ts) `importGalleryTemplate`.
+- Contracts and tests: [tests/coreWebVitals.test.ts](../tests/coreWebVitals.test.ts) default, opt-out, write order, repeat runs, version warnings, existing collectors and validation; the live gallery import is not tested.
+- Relationships: consumes Execution spec; depends on GTM access.
 - ownership: unknown.
 - Verified on 2026-12-26.
 
@@ -148,7 +158,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 - Meaning: Authenticated Tag Manager v2 client plus wrappers for workspaces, entity upserts, preview information, version creation and publishing; creating a version removes the workspace.
 - Aliases: "Tag Manager client" in [AGENTS.md](../AGENTS.md) `Layout`.
-- Entry points: [src/gtm/tagManagerClient.ts](../src/gtm/tagManagerClient.ts) `buildGtm`; [src/gtm/workspaces.ts](../src/gtm/workspaces.ts) `listWorkspaces`, `workspaceCapacity`, `findByName`, `createWorkspace`; [src/gtm/builtInVariables.ts](../src/gtm/builtInVariables.ts) `listBuiltInVariables`, `enableBuiltIn`; [src/gtm/variables.ts](../src/gtm/variables.ts) `listVariables`, `upsertVariable`; [src/gtm/triggers.ts](../src/gtm/triggers.ts) `listTriggers`, `upsertTrigger`; [src/gtm/tags.ts](../src/gtm/tags.ts) `listTags`, `upsertTag`; [src/gtm/preview.ts](../src/gtm/preview.ts) `getPreviewInfo`, `manualValidationChecklist`; [src/gtm/versions.ts](../src/gtm/versions.ts) `createVersion`; [src/gtm/publish.ts](../src/gtm/publish.ts) `publishVersion`; [src/gtm/idPaths.ts](../src/gtm/idPaths.ts) `workspacePath`, `containerVersionPath`.
+- Entry points: [src/gtm/tagManagerClient.ts](../src/gtm/tagManagerClient.ts) `buildGtm`; [src/gtm/workspaces.ts](../src/gtm/workspaces.ts) `listWorkspaces`, `workspaceCapacity`, `findByName`, `createWorkspace`; [src/gtm/builtInVariables.ts](../src/gtm/builtInVariables.ts) `listBuiltInVariables`, `enableBuiltIn`; [src/gtm/variables.ts](../src/gtm/variables.ts) `listVariables`, `upsertVariable`; [src/gtm/triggers.ts](../src/gtm/triggers.ts) `listTriggers`, `upsertTrigger`; [src/gtm/tags.ts](../src/gtm/tags.ts) `listTags`, `upsertTag`; [src/gtm/templates.ts](../src/gtm/templates.ts) `listTemplates`, `importGalleryTemplate`; [src/gtm/preview.ts](../src/gtm/preview.ts) `getPreviewInfo`, `manualValidationChecklist`; [src/gtm/versions.ts](../src/gtm/versions.ts) `createVersion`; [src/gtm/publish.ts](../src/gtm/publish.ts) `publishVersion`; [src/gtm/idPaths.ts](../src/gtm/idPaths.ts) `workspacePath`, `containerVersionPath`.
 - Contracts and tests: [tests/gtm.upserts.test.ts](../tests/gtm.upserts.test.ts) create for all three kinds, with unchanged and update tested only for variables; [tests/gtm.idPaths.test.ts](../tests/gtm.idPaths.test.ts) bare IDs and resource names; [tests/gtm.workspaces.test.ts](../tests/gtm.workspaces.test.ts) capacity and lookup; [tests/gtm.preview.test.ts](../tests/gtm.preview.test.ts) preview never versions or publishes, and accepts both ID forms; [tests/gtm.versions.test.ts](../tests/gtm.versions.test.ts) live workspace refusal; [tests/gtm.publish.test.ts](../tests/gtm.publish.test.ts) environment gate.
 - Relationships: depends on ADC authentication; depends on Workspace guard; consumes API payloads; depends on MCPError.
 - ownership: unknown.

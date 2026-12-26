@@ -19,7 +19,7 @@ export interface Diff {
   skipped: DiffEntity[];
   /** Populated by the apply orchestrator when a rule hard-blocks an entity (M6). */
   blocked: DiffEntity[];
-  /** Populated by the apply orchestrator for soft warnings (M6). */
+  /** Differences that are reported but never written. */
   warnings: string[];
 }
 
@@ -29,6 +29,7 @@ export function diffStates(desired: NormalizedState, current: NormalizedState): 
   const creates: DiffEntity[] = [];
   const updates: DiffEntity[] = [];
   const unchanged: DiffEntity[] = [];
+  const warnings: string[] = [];
 
   // Helper that processes one kind-group
   function processGroup<T extends { kind: string; name: string; config: unknown }>(
@@ -57,6 +58,20 @@ export function diffStates(desired: NormalizedState, current: NormalizedState): 
   processGroup(desired.ga4.keyEvents, current.ga4.keyEvents);
 
   // GTM
+  // An installed gallery template is never re-imported or upgraded, so another version is
+  // a warning, not an update. GTM may store the version as a shortened commit SHA.
+  for (const d of desired.gtm.templates) {
+    const c = current.gtm.templates.find((t) => t.name === d.name);
+    if (!c) {
+      creates.push({ kind: d.kind, name: d.name, status: "create", after: d.config });
+      continue;
+    }
+    unchanged.push({ kind: d.kind, name: d.name, status: "unchanged" });
+    const installed = c.config.gallerySha;
+    if (installed === "" || !d.config.gallerySha.startsWith(installed)) {
+      warnings.push(`GTM template "${d.name}" is installed at version "${installed || "unknown"}", not the reviewed ${d.config.gallerySha}. It was left as is; update it in the GTM UI if needed.`);
+    }
+  }
   processGroup(desired.gtm.builtInVariables, current.gtm.builtInVariables);
   processGroup(desired.gtm.variables, current.gtm.variables);
   processGroup(desired.gtm.triggers, current.gtm.triggers);
@@ -68,5 +83,5 @@ export function diffStates(desired: NormalizedState, current: NormalizedState): 
   updates.sort(byName);
   unchanged.sort(byName);
 
-  return { creates, updates, unchanged, skipped: [], blocked: [], warnings: [] };
+  return { creates, updates, unchanged, skipped: [], blocked: [], warnings };
 }

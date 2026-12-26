@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Template version: 2026-08-29
+Template version: 2026-12-14
 
 Drop-in operating instructions for coding agents. Read this file before every task.
 
@@ -13,7 +13,9 @@ ln -s AGENTS.md CLAUDE.md
 ln -s AGENTS.md GEMINI.md
 ```
 
-When Superpowers is already available, invoke `using-superpowers` before ordinary task handling and use relevant skills. Do not install tools or create persistent planning artifacts unless the user or project workflow requires them. When `docs/AGENTS.md` is installed, its `docs/agents/` locations override skill-default artifact paths such as `docs/superpowers/`.
+On Opus 5.5 or later and Sol Astra 6.3 or later, do not install, enable, or use Superpowers, even if already available. On other models, including earlier versions of these families, invoke `using-superpowers` before ordinary task handling when available and use relevant skills.
+
+Do not install tools or create persistent planning artifacts unless the user or project workflow requires them. When `docs/AGENTS.md` is installed, its `docs/agents/` locations override skill-default artifact paths such as `docs/superpowers/`.
 
 ---
 
@@ -39,6 +41,16 @@ These rules override later guidance in this file:
 - Check the worktree and preserve unrelated changes. If required work overlaps uncertain user edits, stop and ask.
 - When approaches differ materially, explain the tradeoff and recommend one. Do not add ceremony for trivial, reversible edits.
 
+### Project ontology and navigation
+
+- Each project maintains its own ontology separately from `AGENTS.md`: a compact map of its concepts, implementation locations, and relationships, so later work starts from verified sources instead of filename guesses. Reuse an existing equivalent in the project's documentation layout; otherwise create `docs/ontology.md`. Inspect the destination first and preserve existing content. Build it from the actual repository on first use, starting with verified project entry points and the area being worked on. Open with coverage, verification dates, and any known gaps; mark unverified claims as `unknown`. This is maintained project documentation, not a status-prefixed work artifact. Use [the ontology guide](docs/ontology-guide.md) when installed; these root rules also apply without it.
+- For each mapped concept, record its canonical name, brief meaning, verified aliases, implementation entry points, relevant contracts and tests, and relationships using `depends on`, `produces`, or `consumes`. Use repository-relative links and symbol names as evidence; record ownership only when explicitly documented, otherwise `ownership: unknown`. Stamp each entry `Verified on YYYY-MM-DD`. Keep entries concise, link to existing documentation, and keep proposed behavior in a separate linked design.
+- Before editing, consult the ontology's relevant entries, then verify them against current sources. If an entry is missing or stale, inspect the repository and correct it. Update affected entries and links when a change adds, renames, moves, or removes a mapped concept or relationship; record the verification date for entries reviewed and check that their paths and symbols resolve before finishing.
+- Map the task's domain terms to the project's canonical names using existing documentation, symbols, schemas, and tests. Search verified aliases when terminology differs; do not invent equivalences or infer responsibility from filenames alone.
+- Locate the relevant entry point, then trace the callers, dependencies, data flow, and tests needed to understand the requested change. Use targeted searches and reads; broaden the search when evidence is missing or contradicts the initial scope.
+- Verify module responsibilities, dependency direction, and ownership from implementation, contracts, and explicit repository records such as `CODEOWNERS`. Treat undocumented relationships or ownership as unknown rather than guessing.
+- Use the ontology, existing indexes, and architecture docs to locate sources, then verify relevant claims against current implementation and tests. The ontology is a navigation aid; it does not override instructions or contracts. Report material conflicts and resolve them before relying on the disputed claim.
+
 ---
 
 ## 2. Implementation scope
@@ -49,6 +61,14 @@ These rules override later guidance in this file:
 - Handle failures that can actually occur. Fix root causes rather than suppressing symptoms.
 - Clean up only imports, variables, functions, or files made obsolete by your own change. Mention unrelated dead code instead of deleting it.
 - Before finishing, inspect the diff and remove every changed line that does not trace to the request.
+
+### Design system and UI consistency
+
+- For UI changes, including changes to shared dependencies that affect UI, follow verified project conventions and reuse the relevant components, variants and tokens. Consult the project's design-system map and [design-system guide](docs/design-system-guide.md) when available. These rules apply without the guide. Projects without UI need no UI scaffolding.
+- When introducing or changing components, styles or interactions, maintain the affected part of the existing map or start `docs/design-system.md` from verified sources. Record approved exceptions and reasons. Where conventions are absent, default to visible focus, stable geometry and clear state feedback.
+- For style changes, compare affected values and violation identities against a baseline measured before editing. Reject unapproved additions or changes. Pin measurement scope. Require explicit review of any scope change, including removed inputs, exclusions or newly unsupported syntax, before accepting results. Never reset a baseline to hide regressions.
+- Before adding or changing a UI data mutation, record its control, call site, writer and allowed entity keys in a machine-readable contract. Default to the bound entity. Require explicit approval for new or changed multi-entity boundaries. Test the actual binding for both allowed and out-of-scope writes.
+- Match checks to the change. For copy alone, check rendering and layout. For component reuse, verify the affected surface and component contract. For shared changes, check affected consumers and states. For geometry or interaction changes, verify settled geometry and visible feedback. For a reported bug, inspect sibling controls sharing the cause.
 
 ---
 
@@ -65,6 +85,7 @@ These rules override later guidance in this file:
 ## 4. Verification
 
 - Run the relevant tests, lint, type checks, validation scripts, or benchmarks. When behavior can be exercised automatically, add or identify a check that fails without the change and passes with it; otherwise document manual verification. Read complete failures and fix the cause, not the check.
+- Verify the completed work against the acceptance criteria. Run intermediate checks when they guide implementation or reduce risk. Use specific failures to guide corrections within the retry limit in section 6. Rerun affected checks after a correction. Skip repetitions that add no evidence.
 - For UI work, compare before-and-after screenshots and describe the visible change.
 - Never claim success from a plausible diff. Report the command run and its actual result.
 - Update affected documentation and active work artifacts when behavior, interfaces, layout, or workflow changes. Do not update unrelated docs for completeness.
@@ -85,10 +106,12 @@ These rules override later guidance in this file:
 - Follow the user request and the repository-specific Git workflow in section 10. Do not commit, push, merge, delete, or rewrite history unless that action is in scope.
 - When section 10 defines a tracker and status flow, reference the work item in branches, commits, and change requests, and update its status at the mapped moments.
 - Before a commit, confirm the diff contains no local data or unrelated changes. Use a descriptive subject under 72 characters; add a body when the reason is not clear from the subject. Do not add agent attribution.
-- At the start of a new session, check the upstream [`AGENTS.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/AGENTS.md) template version. If it is newer, inspect the corresponding [`template-migrations.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/docs/template-migrations.md) entries first.
+- At the start of a new session, check the upstream [`AGENTS.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/AGENTS.md) template version. Compare dates first, then numeric revisions on the same date (a missing suffix means zero). If upstream is newer, inspect the corresponding [`template-migrations.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/docs/template-migrations.md) entries first.
 - Apply only a root-file text update automatically, preserving sections 10 and 11. Get approval before moving files, replacing auxiliary instructions, changing symlinks, editing preserved sections, or resolving collisions. If either version is missing or comparison is uncertain, show the proposed change instead of applying it.
-- Use subagents only when the runtime provides them and the task divides into independent, bounded work. Keep trivial and documentation-only corrections inline, and close completed agents when the runtime supports it.
-- After two failed attempts on the same issue, stop, summarize the evidence, and ask for direction.
+- Delegate only when independent, bounded work benefits from separate context or parallel execution. Split work by the context each part needs and avoid duplicate investigation. Keep trivial and documentation-only corrections inline. Close completed agents when supported.
+- After two failed attempts on the same issue, stop work on that issue. In interactive runs, summarize the evidence and ask for direction.
+- In unattended runs, use safe, authorized alternatives within the retry limit. If the limit is reached or section 8 requires user input, pause the affected work and continue independent tasks. In the final summary, report each unresolved blocker, the evidence, and the decision or action needed.
+- At session start, check whether documents marked GATE or gated (work blocked by an unmet prerequisite) are due for weekly review. Review documents with no recorded review date immediately; otherwise review on or after the recorded next review date, at the first active session. Gather current evidence about each gate, assess whether it can now be resolved, and update the document with findings, remaining blockers, the review date, and the next review date. Clear a gate only when evidence confirms its prerequisites are satisfied; request any required decision or authorization before proceeding. Set the next review to Monday of the following calendar week in the project's local timezone, not seven days after the review: a Tuesday review is next due the following Monday, and a Monday review is next due one week later.
 
 ---
 
@@ -117,10 +140,10 @@ When none apply, the move is mechanical: verify what you can locally, make the s
 
 ## 9. Durable learning
 
-- Add or tighten a rule in section 11 only after a user correction that is concrete, likely to recur, and not already covered. Remove stale rules when the underlying issue disappears.
+- Add or tighten a rule in section 11 only after a user correction that is concrete, likely to recur, and not already covered.
 - For significant misses or regressions, review relevant postmortems before related work. Follow the installed postmortem instructions and keep its index aligned.
 - When creating agent work artifacts, follow `docs/AGENTS.md` if installed. Keep each artifact's status, outcome, plan, and affected documentation aligned with the implementation.
-- Periodically prune rules whose removal would not change agent behavior.
+- Explain when each rule applies and why. Avoid emphatic wording and prescribe steps only when order matters for correctness. Periodically remove duplicate, obsolete, or demonstrably ineffective rules. Preserve project constraints and safeguards unless evidence supports changing them.
 
 ---
 

@@ -9,10 +9,16 @@ export interface ValidationFinding {
   path: string;
 }
 
+export interface ValidationWarning {
+  code: "CUSTOM_EVENT_CONDITION_EXCEPTION";
+  message: string;
+  path: string;
+}
+
 export interface ValidationResult {
   ok: boolean;
   errors: ValidationFinding[];
-  warnings: ValidationFinding[];
+  warnings: ValidationWarning[];
 }
 
 const FORBIDDEN_UA_PARAMS = new Set([
@@ -79,7 +85,7 @@ function addForbiddenKeyFindings(
 
 export function validateSpec(spec: McpExecutionSpec): ValidationResult {
   const errors: ValidationFinding[] = [];
-  const warnings: ValidationFinding[] = [];
+  const warnings: ValidationWarning[] = [];
 
   findPiiViolations({ built_in_variables: spec.gtm_web.built_in_variables }).forEach((finding) => {
     errors.push({
@@ -235,8 +241,18 @@ export function validateSpec(spec: McpExecutionSpec): ValidationResult {
   }
 
   // 6b. Custom event triggers match on the event name only; extra conditions broke GA4 collect.
+  //     A trigger named in validation.custom_event_condition_exceptions warns instead.
+  const exceptions = spec.validation?.custom_event_condition_exceptions ?? [];
   spec.gtm_web.triggers.forEach((trigger, i) => {
-    if (trigger.type === "custom_event" && trigger.filters.length > 0) {
+    if (trigger.type !== "custom_event") return;
+    const exception = exceptions.find((e) => e.trigger === trigger.name);
+    if (exception) {
+      warnings.push({
+        code: "CUSTOM_EVENT_CONDITION_EXCEPTION",
+        message: `Custom event trigger "${trigger.name}" is exempt from the event-name-only rule and has ${trigger.filters.length} filter condition(s). Reason: ${exception.reason}`,
+        path: `gtm_web.triggers[${i}].filters`,
+      });
+    } else if (trigger.filters.length > 0) {
       errors.push({
         code: "SPEC_INVALID",
         message: `Custom event trigger "${trigger.name}" has ${trigger.filters.length} filter condition(s); it must match on event_name only`,

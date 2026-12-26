@@ -2,6 +2,7 @@ import { McpExecutionSpec } from "./mcpExecutionSpec.schema.js";
 import { coreWebVitalsEnabled } from "../planner/coreWebVitals.js";
 
 export function summarizeSpec(spec: McpExecutionSpec): string {
+  const exceptions = spec.validation?.custom_event_condition_exceptions ?? [];
   const lines: string[] = [
     "ga4-gtm-config-mcp spec summary",
     `target.environment: ${spec.target.environment}`,
@@ -25,6 +26,9 @@ export function summarizeSpec(spec: McpExecutionSpec): string {
     `gtm_web.ecommerce.enabled: ${spec.gtm_web.ecommerce?.enabled ?? false}`,
     `gtm_web.core_web_vitals: ${coreWebVitalsEnabled(spec) ? "enabled" : "disabled"}`,
     `sgtm.enabled: ${spec.sgtm?.enabled ?? false}`,
+    `validation.custom_event_condition_exceptions: ${exceptions.length}`,
+    // JSON quoting keeps a multi-line reason from looking like another summary line.
+    ...exceptions.map((e) => `  - ${JSON.stringify(e.trigger)}: ${JSON.stringify(e.reason)}`),
   ];
 
   return lines.join("\n") + "\n";

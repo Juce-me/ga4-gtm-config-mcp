@@ -127,7 +127,7 @@ Every tool description begins with an explicit safety label. Only the two `_gate
 | `check_auth_status` | `[read-only]` | Step-by-step authorization diagnostic: ADC selector, access token, granted scopes, publish gate, and optional GA4/GTM read probes (pass `ga4_property_id`, `account_id`, `container_id`). Each failure returns a `next_step`. No writes. |
 | `read_mcp_execution_spec` | `[read-only]` | Loads and returns the parsed `mcp-execution.yaml`. No Google API call. |
 | `validate_mcp_execution_spec` | `[read-only]` | Runs schema + semantic validation; returns `ok`/`warnings`/`errors`. No Google API call. |
-| `summarize_mcp_execution_spec` | `[read-only]` | Human-readable summary including all four gate booleans. |
+| `summarize_mcp_execution_spec` | `[read-only]` | Human-readable summary including all four gate booleans and any custom event trigger exceptions. |
 | `read_ga4_state` | `[read-only]` | GA4 property/streams/dimensions/metrics/key events as returned by the API, + MP secret **metadata only** (never values). |
 | `read_gtm_state` | `[read-only]` | GTM workspaces and workspace capacity, plus the built-in variables/variables/triggers/tags of `workspace_id` when given, as returned by the API. |
 | `diff_ga4_gtm_state` | `[read-only]` | Reads current state, normalizes the spec, returns a deterministic diff. No writes. |
@@ -193,7 +193,15 @@ Each guard is a unit-tested function, pure except that the version gate checks t
 - **Workspace guard** — unconditionally rejects the live/default workspace (`workspaceId: "0"` or name `"Default Workspace"`); enforces the GTM 3-workspace-per-container cap. It does not detect name collisions.
 - **Destructive-change guard** — deletes are blocked unless `destructive_changes_allowed: true`; archives are `API_UNSUPPORTED` regardless.
 - **Version guard / publish guard** — multi-condition, default-deny gates that surface **every** failing reason at once (spec flag, approval token, diff/validation report, environment match, publish-scope presence).
-- **Custom Event trigger rule** — a `custom_event` trigger must match on its event name alone. `validate_mcp_execution_spec` rejects any `custom_event` trigger with `filters`, and `diff_ga4_gtm_state` fails if the desired or live workspace has one with more than the event-name condition, reporting live condition counts as `live_custom_event_trigger_conditions`. Extra conditions stopped GA4 `collect` requests from firing in production.
+- **Custom Event trigger rule** — a `custom_event` trigger must match on its event name alone. `validate_mcp_execution_spec` rejects any `custom_event` trigger with `filters`, and `diff_ga4_gtm_state` fails if the desired or live workspace has one with more than the event-name condition, reporting live condition counts as `live_custom_event_trigger_conditions`. Extra conditions stopped GA4 `collect` requests from firing in production; the cause was never isolated.
+- **Custom Event trigger exceptions** — `validation.custom_event_condition_exceptions` exempts individual triggers from that rule, in the spec or only live in the container. Each entry needs exactly a `trigger` (the exact, case-sensitive trigger name; no wildcards) and a non-empty `reason`; duplicates are rejected. Use it when the extra conditions must stay, for example a consent gate, and check in GTM preview that the trigger's GA4 hits are sent. `validate_mcp_execution_spec` returns a warning for each exempted trigger in the spec, `summarize_mcp_execution_spec` lists every exception, and `diff_ga4_gtm_state` returns them under `custom_event_condition_exceptions` as `used`, `unneeded` (the named trigger does not break the rule) or `unmatched` (no such trigger). Used exceptions are recorded in the `diff_generated` audit entry. No other guard is relaxed.
+
+  ```yaml
+  validation:
+    custom_event_condition_exceptions:
+      - trigger: "CE - metrics"
+        reason: "Consent gate and metric-name filter must stay on the trigger"
+  ```
 - **Write payload guardrails** — non-dry-run apply converts normalized desired state into GA Admin / GTM API request bodies at the write boundary, including GTM trigger-ID resolution for tags. A tag with an unresolved trigger name is blocked individually; other entities, including other tags, may already have been written. A dry run does not resolve triggers and reports such a tag as `skipped`.
 - **Dangerous-tool revalidation** — container-version creation and publish re-run semantic validation against the current spec before any Google API call.
 - **Dry-run default** — `apply_gtm_workspace_changes` and `apply_ga4_admin_changes` default to `dry_run: true`, making zero API write calls until explicitly disabled. The other write tools have no dry run: `create_gtm_workspace` writes immediately, and the `_gated` tools rely on their gates.

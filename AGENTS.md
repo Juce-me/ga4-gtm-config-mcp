@@ -192,6 +192,7 @@ This is an execution layer, not an analytics planner. It must not invent events,
 - Every gated dangerous tool requires both a spec-level boolean flag AND a per-call `approval_token`. Gates return ALL failing reasons, never just the first.
 - The live/default GTM workspace (`workspaceId: "0"` or name `"Default Workspace"`) is unconditionally rejected by `assertWorkspaceSafe`. `apply_gtm_workspace_changes` receives only the ID, so it cannot apply the name check; version creation checks the ID in its own gate.
 - Tag.type at the zod schema layer is `z.string()` (free); `validateSpec` rejects consent tag types with `CONSENT_CHANGE_BLOCKED` unless `validation.consent_change_guard.modify_consent_settings` is true. It does not check for UA-era tag types; it rejects UA-style tag parameters (e.g. `event_category`) with `SPEC_INVALID`.
+- A `custom_event` trigger may have only its event-name condition, in the spec and live. The only way around this is an entry in the spec's `validation.custom_event_condition_exceptions` with the exact `trigger` name and a `reason`; do not add wildcards or a global switch, because the original production failure was never isolated.
 
 - Core Web Vitals collection is on for every spec with `gtm_web.enabled: true` unless it sets `gtm_web.core_web_vitals.enabled: false`. Its entities are defined only in `src/planner/coreWebVitals.ts`; review the gallery template's code and permissions before changing the pinned commit.
 

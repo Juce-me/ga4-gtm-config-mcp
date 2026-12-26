@@ -124,4 +124,43 @@ describe("trigger operator mapping", () => {
     expect(diffTrigger(desired, stored).unchanged.map((e) => e.name)).toEqual(["CE - pageview"]);
     expect(gtmEntityMatches("trigger", stored, desiredTriggerToGtmPayload(desired))).toBe(true);
   });
+
+  it("sends two extra regex filters beside one event-name condition and reads them back unchanged", () => {
+    const desired: Trigger = {
+      kind: "gtm_trigger",
+      name: "CE - metrics",
+      config: {
+        triggerType: "custom_event",
+        eventName: "metric_sent",
+        filters: [
+          { variable: "DLV - consent", operator: "matches_regex", value: "^granted$" },
+          { variable: "DLV - metric_name", operator: "matches_regex", value: "^(alpha|beta)$" },
+        ],
+      },
+    };
+    const condition = (type: string, arg0: string, arg1: string) => ({
+      type,
+      parameter: [
+        { type: "template", key: "arg0", value: arg0 },
+        { type: "template", key: "arg1", value: arg1 },
+      ],
+    });
+
+    const payload = desiredTriggerToGtmPayload(desired);
+
+    expect(payload).toEqual({
+      name: "CE - metrics",
+      type: "customEvent",
+      customEventFilter: [condition("equals", "{{_event}}", "metric_sent")],
+      filter: [
+        condition("matchRegex", "{{DLV - consent}}", "^granted$"),
+        condition("matchRegex", "{{DLV - metric_name}}", "^(alpha|beta)$"),
+      ],
+    });
+    const stored = { ...payload, triggerId: "3" };
+    const diff = diffTrigger(desired, stored);
+    expect(diff.updates).toEqual([]);
+    expect(diff.unchanged.map((e) => e.name)).toEqual(["CE - metrics"]);
+    expect(gtmEntityMatches("trigger", stored, payload)).toBe(true);
+  });
 });

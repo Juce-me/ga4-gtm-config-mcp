@@ -99,7 +99,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 - Meaning: A pure comparison by entity name that sorts desired entities into creates, updates and unchanged; current-only entities are ignored, an installed gallery template at another version yields a warning rather than an update, and skipped and blocked are always returned empty.
 - Aliases: "change set" in [README.md](../README.md) `Workflows`.
 - Entry points: [src/planner/diff.ts](../src/planner/diff.ts) `diffStates`, `Diff`, `DiffEntity`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `registerDiffTools`, `diff_ga4_gtm_state`.
-- Contracts and tests: [tests/diff.test.ts](../tests/diff.test.ts) classification and stable ordering; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) triggers written by this server diff as unchanged; no direct test found for a tag round trip; [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) covers the diff tool handler only when auditing fails.
+- Contracts and tests: [tests/diff.test.ts](../tests/diff.test.ts) classification and stable ordering; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) triggers written by this server diff as unchanged; no direct test found for a tag round trip; [tests/diffTools.test.ts](../tests/diffTools.test.ts) covers the diff tool handler's custom event exceptions, and [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) covers it when auditing fails.
 - Relationships: consumes Desired state; consumes Current state.
 - ownership: unknown.
 - Verified on 2026-12-26.
@@ -136,11 +136,11 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 ## Custom event trigger rule
 
-- Meaning: A custom event trigger should match only on its event name; spec validation rejects any filters, and the diff tool fails when a desired or live trigger has more than one condition (a single condition of any kind passes), while the apply tools do not check live triggers.
+- Meaning: A custom event trigger should match only on its event name; spec validation rejects any filters, and the diff tool fails when a desired or live trigger has more than one condition (a single condition of any kind passes), unless the spec exempts that exact trigger name with a reason, while the apply tools do not check live triggers.
 - Aliases: "custom event trigger condition rule" in [tests/triggerRules.test.ts](../tests/triggerRules.test.ts) `findCustomEventConditionViolations`.
-- Entry points: [src/planner/triggerRules.ts](../src/planner/triggerRules.ts) `findCustomEventConditionViolations`, `customEventConditionCounts`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `diff_ga4_gtm_state`; [src/spec/validateSpec.ts](../src/spec/validateSpec.ts) `validateSpec`.
-- Contracts and tests: [tests/triggerRules.test.ts](../tests/triggerRules.test.ts) live condition counts and violations; [tests/spec.validation.test.ts](../tests/spec.validation.test.ts) filters rejected in the spec; [README.md](../README.md) `8. Safety rules`.
-- Relationships: consumes Desired state; consumes Current state.
+- Entry points: [src/planner/triggerRules.ts](../src/planner/triggerRules.ts) `findCustomEventConditionViolations`, `customEventConditionCounts`, `customEventExceptionUsage`; [src/spec/mcpExecutionSpec.schema.ts](../src/spec/mcpExecutionSpec.schema.ts) `custom_event_condition_exceptions`, `CustomEventConditionException`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `diff_ga4_gtm_state`; [src/spec/validateSpec.ts](../src/spec/validateSpec.ts) `validateSpec`.
+- Contracts and tests: [tests/triggerRules.test.ts](../tests/triggerRules.test.ts) live condition counts and violations; [tests/spec.validation.test.ts](../tests/spec.validation.test.ts) filters rejected in the spec, and exceptions; [tests/spec.schema.test.ts](../tests/spec.schema.test.ts) exception entry shape; [tests/diffTools.test.ts](../tests/diffTools.test.ts) exceptions in the diff output and audit entry; [README.md](../README.md) `8. Safety rules`.
+- Relationships: consumes Execution spec; consumes Desired state; consumes Current state.
 - ownership: unknown.
 - Verified on 2026-12-26.
 

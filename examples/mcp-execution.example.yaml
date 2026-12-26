@@ -24,7 +24,8 @@
 # sufficient: the other gate conditions, including an approval_token, still apply.
 #
 # Custom event triggers match on event_name alone, so page views and other events need
-# separate dataLayer event names: here "pageview" and "userevent".
+# separate dataLayer event names: here "pageview" and "userevent". A trigger that must keep
+# extra conditions needs an entry in validation.custom_event_condition_exceptions (end of file).
 ---
 status: planned
 type: ga4_gtm_mcp_execution_spec
@@ -223,3 +224,9 @@ validation:
     modify_consent_settings: false
     modify_consent_initialization_tags: false
     note: "Consent settings require explicit approval in the design plan."
+
+  # Exempts single custom_event triggers, by exact name, from the event-name-only rule.
+  # Applies to triggers in this spec and to existing live ones it does not manage.
+  # custom_event_condition_exceptions:
+  #   - trigger: "CE - metrics"
+  #     reason: "Consent gate and metric-name filter must stay on the trigger"

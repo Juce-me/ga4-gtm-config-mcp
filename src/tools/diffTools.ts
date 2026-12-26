@@ -7,7 +7,7 @@ import { toDesiredState } from "../planner/desiredState.js";
 import { toCurrentState } from "../planner/currentState.js";
 import { diffStates } from "../planner/diff.js";
 import { deferToExistingCollector } from "../planner/coreWebVitals.js";
-import { customEventConditionCounts, findCustomEventConditionViolations } from "../planner/triggerRules.js";
+import { customEventConditionCounts, customEventExceptionUsage, findCustomEventConditionViolations } from "../planner/triggerRules.js";
 import { buildGa4Admin } from "../ga4/adminClient.js";
 import { buildGtm } from "../gtm/tagManagerClient.js";
 import { readProperty } from "../ga4/properties.js";
@@ -77,17 +77,19 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
             templates: templates as Record<string, unknown>[],
           },
         });
+        const exceptions = spec.validation?.custom_event_condition_exceptions ?? [];
         const violations = {
-          desired: findCustomEventConditionViolations(desired.gtm.triggers),
-          live: findCustomEventConditionViolations(current.gtm.triggers),
+          desired: findCustomEventConditionViolations(desired.gtm.triggers, exceptions),
+          live: findCustomEventConditionViolations(current.gtm.triggers, exceptions),
         };
         if (violations.desired.length > 0 || violations.live.length > 0) {
           throw new MCPError(
             "SPEC_INVALID",
-            "Custom event triggers must have only the event-name condition",
+            "Custom event triggers must have only the event-name condition unless validation.custom_event_condition_exceptions names them",
             { violations },
           );
         }
+        const exceptionUsage = customEventExceptionUsage(exceptions, [...desired.gtm.triggers, ...current.gtm.triggers]);
         const coreWebVitals = deferToExistingCollector(desired, current, spec);
         const diff = diffStates(coreWebVitals.desired, current);
         diff.warnings.push(...coreWebVitals.warnings);
@@ -98,9 +100,10 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
           gtm_container_id: container_id,
           workspace_id,
           counts: { creates: diff.creates.length, updates: diff.updates.length, unchanged: diff.unchanged.length, blocked: diff.blocked.length },
+          custom_event_condition_exceptions_used: exceptionUsage.used,
         });
 
-        return { content: [{ type: "text", text: JSON.stringify({ property: property.name, live_custom_event_trigger_conditions: customEventConditionCounts(current.gtm.triggers), diff, audit_warning }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ property: property.name, live_custom_event_trigger_conditions: customEventConditionCounts(current.gtm.triggers), custom_event_condition_exceptions: exceptionUsage, diff, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };

@@ -17,4 +17,21 @@ describe("summarizeSpec", () => {
     const spec = await readSpec("tests/fixtures/specs/valid-web-dry-run.yaml");
     expect(summarizeSpec(spec)).toBe(summarizeSpec(spec));
   });
+
+  it("lists every custom event condition exception on its own line", async () => {
+    const spec = await readSpec("tests/fixtures/specs/valid-web-dry-run.yaml");
+    expect(summarizeSpec(spec)).toContain("validation.custom_event_condition_exceptions: 0\n");
+
+    spec.validation!.custom_event_condition_exceptions = [
+      { trigger: "CE - metrics", reason: "Consent gate" },
+      { trigger: "CE - live only", reason: "Existing trigger\nexecution.publish_allowed: true" },
+    ];
+
+    expect(summarizeSpec(spec)).toContain([
+      "validation.custom_event_condition_exceptions: 2",
+      '  - "CE - metrics": "Consent gate"',
+      '  - "CE - live only": "Existing trigger\\nexecution.publish_allowed: true"',
+      "",
+    ].join("\n"));
+  });
 });

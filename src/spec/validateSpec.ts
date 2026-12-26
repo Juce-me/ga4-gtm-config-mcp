@@ -1,6 +1,7 @@
 import type { McpExecutionSpec } from "./mcpExecutionSpec.schema.js";
 import type { ErrorCode } from "../utils/errors.js";
 import { findPiiViolations } from "../safety/piiGuards.js";
+import { coreWebVitalsEnabled, coreWebVitalsEntities, coreWebVitalsMeasurementId } from "../planner/coreWebVitals.js";
 
 export interface ValidationFinding {
   code: ErrorCode;
@@ -243,6 +244,43 @@ export function validateSpec(spec: McpExecutionSpec): ValidationResult {
       });
     }
   });
+
+  // 6c. Core Web Vitals entities come from the planner: they need a GA4 destination, must
+  //     not share a name with a spec entity, and obey the spec's forbidden keys.
+  if (coreWebVitalsEnabled(spec)) {
+    const path = "gtm_web.core_web_vitals";
+    if (coreWebVitalsMeasurementId(spec) === undefined) {
+      errors.push({
+        code: "MISSING_TARGET_ID",
+        message: "Core Web Vitals needs target.measurement_id, or one measurement_id shared by all GA4 tags; set it, or set gtm_web.core_web_vitals.enabled: false",
+        path,
+      });
+    }
+    const managed = coreWebVitalsEntities(spec);
+    const groups = [
+      ["data_layer_variables", spec.gtm_web.data_layer_variables, managed.variables],
+      ["triggers", spec.gtm_web.triggers, managed.triggers],
+      ["tags", spec.gtm_web.tags, managed.tags],
+    ] as const;
+    for (const [key, specEntities, managedEntities] of groups) {
+      specEntities.forEach((entity, i) => {
+        if (managedEntities.some((m) => m.name === entity.name)) {
+          errors.push({
+            code: "SPEC_INVALID",
+            message: `"${entity.name}" is reserved for the managed Core Web Vitals setup; rename it, or set gtm_web.core_web_vitals.enabled: false`,
+            path: `gtm_web.${key}[${i}].name`,
+          });
+        }
+      });
+    }
+    managed.variables.forEach((v) => addForbiddenKeyFindings(errors, spec, v.config.dlvName, path));
+    managed.tags.forEach((t) => {
+      for (const [k, v] of Object.entries(t.config.params)) {
+        addForbiddenKeyFindings(errors, spec, k, path);
+        addForbiddenKeyFindings(errors, spec, v, path);
+      }
+    });
+  }
 
   // 7. Consent guard.
   const consentTagTypes = new Set(["consent_initialization", "consent_settings"]);

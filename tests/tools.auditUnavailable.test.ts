@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   upsertVariable: vi.fn(),
   upsertTrigger: vi.fn(),
   upsertTag: vi.fn(),
+  importGalleryTemplate: vi.fn(),
   upsertCustomDimension: vi.fn(),
   upsertCustomMetric: vi.fn(),
   upsertKeyEvent: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("../src/gtm/builtInVariables.js", () => ({
 vi.mock("../src/gtm/variables.js", () => ({ listVariables: async () => [], upsertVariable: mocks.upsertVariable }));
 vi.mock("../src/gtm/triggers.js", () => ({ listTriggers: async () => [], upsertTrigger: mocks.upsertTrigger }));
 vi.mock("../src/gtm/tags.js", () => ({ listTags: async () => [], upsertTag: mocks.upsertTag }));
+vi.mock("../src/gtm/templates.js", () => ({ listTemplates: async () => [], importGalleryTemplate: mocks.importGalleryTemplate }));
 vi.mock("../src/ga4/customDimensions.js", () => ({
   listCustomDimensions: async () => [],
   upsertCustomDimension: mocks.upsertCustomDimension,
@@ -128,6 +130,7 @@ beforeEach(() => {
   mocks.execution = { create_container_version_allowed: true, publish_allowed: true };
   mocks.buildGtm.mockResolvedValue({});
   mocks.buildGa4Admin.mockResolvedValue({});
+  mocks.importGalleryTemplate.mockResolvedValue({ containerId: "2", templateId: "9" });
   mocks.workspaceCapacity.mockResolvedValue({ existing: 1, max: 3, capacityOk: true });
   mocks.createWorkspace.mockResolvedValue({ workspaceId: "3", name: "ws" });
   mocks.findByName.mockResolvedValue({ workspaceId: "4", name: "ws" });

@@ -1,4 +1,5 @@
 import { McpExecutionSpec } from "./mcpExecutionSpec.schema.js";
+import { coreWebVitalsEnabled } from "../planner/coreWebVitals.js";
 
 export function summarizeSpec(spec: McpExecutionSpec): string {
   const lines: string[] = [
@@ -22,6 +23,7 @@ export function summarizeSpec(spec: McpExecutionSpec): string {
     `gtm_web.triggers: ${spec.gtm_web.triggers.length}`,
     `gtm_web.tags: ${spec.gtm_web.tags.length}`,
     `gtm_web.ecommerce.enabled: ${spec.gtm_web.ecommerce?.enabled ?? false}`,
+    `gtm_web.core_web_vitals: ${coreWebVitalsEnabled(spec) ? "enabled" : "disabled"}`,
     `sgtm.enabled: ${spec.sgtm?.enabled ?? false}`,
   ];
 

@@ -16,8 +16,8 @@ describe("toDesiredState", () => {
     // GTM
     expect(d.gtm.builtInVariables.map((v) => v.name)).toEqual(["Page Path", "Page URL", "Referrer"]);
     expect(d.gtm.variables.length).toBeGreaterThanOrEqual(4);
-    expect(d.gtm.triggers.length).toBe(2);
-    expect(d.gtm.tags.length).toBe(2);
+    expect(d.gtm.triggers.length).toBe(3); // 2 from the spec + Core Web Vitals
+    expect(d.gtm.tags.length).toBe(4); // 2 from the spec + 2 Core Web Vitals
 
     // Sort stability
     for (const arr of [d.ga4.customDimensions, d.ga4.customMetrics, d.gtm.variables, d.gtm.triggers, d.gtm.tags]) {

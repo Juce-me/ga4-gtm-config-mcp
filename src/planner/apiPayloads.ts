@@ -1,5 +1,6 @@
 import type { NormalizedGa4, NormalizedGtm } from "./desiredState.js";
 import { operatorToApiType } from "./triggerOperators.js";
+import { CORE_WEB_VITALS_TAG_TYPE } from "./coreWebVitals.js";
 
 export type GtmParameter = { type: string; key?: string; value?: string; list?: GtmParameter[]; map?: GtmParameter[] };
 export type GtmCondition = { type: string; parameter: GtmParameter[] };
@@ -87,10 +88,26 @@ export function desiredTriggerToGtmPayload(t: NormalizedGtm["triggers"][number])
   return payload;
 }
 
-export function desiredTagToGtmPayload(tg: NormalizedGtm["tags"][number], triggerIdsByName: Map<string, string>) {
+export function desiredTagToGtmPayload(
+  tg: NormalizedGtm["tags"][number],
+  triggerIdsByName: Map<string, string>,
+  coreWebVitalsType?: string,
+) {
   const triggerId = triggerIdsByName.get(tg.config.trigger);
   if (triggerId === undefined) {
     throw new Error(`unresolved trigger "${tg.config.trigger}" for tag "${tg.name}"`);
+  }
+
+  if (tg.config.tagType === CORE_WEB_VITALS_TAG_TYPE) {
+    if (coreWebVitalsType === undefined) {
+      throw new Error(`Core Web Vitals template is not installed; cannot create tag "${tg.name}"`);
+    }
+    return {
+      name: tg.name,
+      type: coreWebVitalsType,
+      parameter: Object.entries(tg.config.params).map(([key, value]) => ({ type: "boolean", key, value })),
+      firingTriggerId: [triggerId],
+    };
   }
 
   const parameter: GtmParameter[] = [

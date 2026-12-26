@@ -4,7 +4,7 @@ import type { NormalizedState } from "../src/planner/desiredState.js";
 
 const emptyState: NormalizedState = {
   ga4: { customDimensions: [], customMetrics: [], keyEvents: [] },
-  gtm: { builtInVariables: [], variables: [], triggers: [], tags: [] },
+  gtm: { templates: [], builtInVariables: [], variables: [], triggers: [], tags: [] },
 };
 
 function withCd(state: NormalizedState, cd: NormalizedState["ga4"]["customDimensions"][number]): NormalizedState {

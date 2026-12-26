@@ -117,6 +117,11 @@ const Ecommerce = z.object({
   note: z.string().optional(),
 }).strict().optional();
 
+// On unless the spec opts out; the planner supplies the managed entities.
+const CoreWebVitals = z.object({
+  enabled: z.boolean().default(true),
+}).strict();
+
 const GTMWeb = z.object({
   enabled: z.boolean(),
   built_in_variables: z.array(z.string()).default([]),
@@ -124,6 +129,7 @@ const GTMWeb = z.object({
   triggers: z.array(Trigger).default([]),
   tags: z.array(Tag).default([]),
   ecommerce: Ecommerce,
+  core_web_vitals: CoreWebVitals.default({ enabled: true }),
 }).strict();
 
 const SGTM = z.object({

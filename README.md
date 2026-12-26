@@ -10,12 +10,13 @@ A custom [Model Context Protocol](https://modelcontextprotocol.io) server for **
 - Read current GA4 Admin and GTM container state (read-only).
 - Produce a deterministic diff between the spec's desired state and current state.
 - Upsert approved entities (GA4 custom dimensions/metrics/key events; GTM variables/triggers/tags) into a new, non-live workspace — defaulting to `dry_run`.
+- Set up Core Web Vitals collection in every web container unless the spec opts out (see §7.6).
 - Expose a read-only manual preview/validation checklist.
 - Create a GTM container version and publish it **only** behind hard, multi-condition gates.
 
 **It does not:**
 
-- Invent analytics strategy, events, custom dimensions, key events, consent behavior, or GTM architecture. That is the planner's job (see §2).
+- Invent analytics strategy, events, custom dimensions, key events, consent behavior, or GTM architecture, apart from the fixed Core Web Vitals setup in §7.6. That is the planner's job (see §2).
 - Read Markdown plan tables as a source of truth — only the `*.mcp-execution.yaml` spec is authoritative.
 - Expose raw API mutation tools (no `run_google_api_method`, no `create_tag(raw_json)`).
 - Modify the live/default GTM workspace.
@@ -131,7 +132,7 @@ Every tool description begins with an explicit safety label. Only the two `_gate
 | `read_gtm_state` | `[read-only]` | GTM workspaces and workspace capacity, plus the built-in variables/variables/triggers/tags of `workspace_id` when given, as returned by the API. |
 | `diff_ga4_gtm_state` | `[read-only]` | Reads current state, normalizes the spec, returns a deterministic diff. No writes. |
 | `create_gtm_workspace` | `[write — non-live workspace only]` | Creates a new GTM workspace. Blocks at capacity or against the live/default workspace. |
-| `apply_gtm_workspace_changes` | `[dry-run-capable write]` | Upserts approved variables/triggers/tags into a non-live workspace. Defaults to `dry_run: true`. Never deletes; never modifies consent unless approved. |
+| `apply_gtm_workspace_changes` | `[dry-run-capable write]` | Upserts approved variables/triggers/tags, and the Core Web Vitals setup, into a non-live workspace. Defaults to `dry_run: true`. Never deletes; never modifies consent unless approved. |
 | `apply_ga4_admin_changes` | `[dry-run-capable write]` | Upserts approved GA4 dimensions/metrics/key events. Defaults to `dry_run: true`. Never archives; never stores MP secret values. |
 | `get_gtm_preview_info` | `[read-only]` | Workspace metadata + a fixed manual Tag Assistant / DebugView checklist. Does not create a version. |
 | `create_gtm_container_version_gated` | `[gated dangerous]` | Creates a container version (this removes the workspace). Requires `create_container_version_allowed: true` **and** an `approval_token`. |
@@ -148,6 +149,36 @@ Every tool description begins with an explicit safety label. Only the two `_gate
 **7.4 Container version creation (gated)** — `create_gtm_container_version_gated` requires `spec_path`, `account_id`, `container_id`, `workspace_id`, `approval_token`, `diff_report_path`, and `version_name`. The gate returns **all** failing reasons. Note: creating a version removes the workspace, and publishing remains separately blocked.
 
 **7.5 Publish (gated)** — `publish_gtm_version_gated` requires `spec_path`, `account_id`, `container_id`, `version_id`, `approval_token`, `validation_report_path` (a file whose only content is `passed`), `environment` (must match the spec's `target.environment`), and `operator_requested_publish: true`. It also requires `publish_allowed: true` in the spec **and** `INCLUDE_PUBLISH_SCOPE=1` in the server environment. Refuses unless every condition passes.
+
+### 7.6 Core Web Vitals
+
+Any spec with `gtm_web.enabled: true` also sets up Core Web Vitals, including specs written before this option existed. To opt out:
+
+```yaml
+gtm_web:
+  core_web_vitals:
+    enabled: false
+```
+
+GTM has no built-in Core Web Vitals tag, so the server imports the [Core Web Vitals gallery template](https://github.com/gtm-templates-simo-ahava/core-web-vitals) at a pinned commit. The entities appear in the diff and are written by `apply_gtm_workspace_changes` like any others:
+
+| Entity | Name |
+|--------|------|
+| Gallery template | `gtm-templates-simo-ahava/core-web-vitals` |
+| Collector tag, on the built-in All Pages trigger | `Core Web Vitals - Collector` |
+| Custom event trigger | `CE - coreWebVitals` |
+| Data layer variables | `DLV - webVitalsMeasurement.` + `delta`, `id`, `name`, `rating`, `value` |
+| GA4 event tag | `GA4 - Core Web Vitals` |
+
+GA4 receives events named `LCP`, `INP` and `CLS` with the parameters `value`, `metric_id`, `metric_value`, `metric_delta` and `metric_rating`. To report on the `metric_*` parameters, add them to `ga4_admin` yourself; the server does not create custom dimensions or metrics for them. `metric_id` is unique per page load, so avoid registering it as a dimension on a busy site.
+
+Check before applying:
+
+- **Third-party script:** the template loads `web-vitals@5.0.1` from `https://unpkg.com` on every page. A Content Security Policy must allow that host. Importing accepts the template's declared permissions: that script URL, the `webVitals` and `dataLayer` globals, and debug logging.
+- **Consent:** the collector tag has no extra consent requirement, so the script loads before consent is given. Set one in GTM, or opt out, if the site needs it.
+- **Measurement ID:** `target.measurement_id` is used, or else the one ID shared by all of the spec's GA4 tags. Validation fails with `MISSING_TARGET_ID` if neither exists.
+- **Existing setups:** if another live tag already uses this template, the whole setup is skipped with a warning, to avoid double counting. Core Web Vitals collected any other way (custom HTML, a different template, `gtag.js`) is not detected, so opt out there.
+- **Template version:** an installed template is never upgraded. A version other than the pinned one is reported in `warnings`.
 
 ## 8. Safety rules
 

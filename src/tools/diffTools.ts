@@ -6,6 +6,7 @@ import { validateSpec } from "../spec/validateSpec.js";
 import { toDesiredState } from "../planner/desiredState.js";
 import { toCurrentState } from "../planner/currentState.js";
 import { diffStates } from "../planner/diff.js";
+import { deferToExistingCollector } from "../planner/coreWebVitals.js";
 import { customEventConditionCounts, findCustomEventConditionViolations } from "../planner/triggerRules.js";
 import { buildGa4Admin } from "../ga4/adminClient.js";
 import { buildGtm } from "../gtm/tagManagerClient.js";
@@ -18,6 +19,7 @@ import { listBuiltInVariables } from "../gtm/builtInVariables.js";
 import { listVariables } from "../gtm/variables.js";
 import { listTriggers } from "../gtm/triggers.js";
 import { listTags } from "../gtm/tags.js";
+import { listTemplates } from "../gtm/templates.js";
 import { MCPError } from "../utils/errors.js";
 import { tryAudit } from "../safety/auditLog.js";
 import type { ToolMeta } from "../safety/toolMetadataGuards.js";
@@ -47,7 +49,7 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
         }
 
         const [ga4, gtm] = await Promise.all([buildGa4Admin("read"), buildGtm("read")]);
-        const [property, , customDimensions, customMetrics, keyEvents, builtInVariables, variables, triggers, tags] = await Promise.all([
+        const [property, , customDimensions, customMetrics, keyEvents, builtInVariables, variables, triggers, tags, templates] = await Promise.all([
           readProperty(ga4, ga4_property_id),
           listDataStreams(ga4, ga4_property_id),
           listCustomDimensions(ga4, ga4_property_id),
@@ -57,6 +59,7 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
           listVariables(gtm, account_id, container_id, workspace_id),
           listTriggers(gtm, account_id, container_id, workspace_id),
           listTags(gtm, account_id, container_id, workspace_id),
+          listTemplates(gtm, account_id, container_id, workspace_id),
         ]);
 
         const desired = toDesiredState(spec);
@@ -71,6 +74,7 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
             variables: variables as Record<string, unknown>[],
             triggers: triggers as Record<string, unknown>[],
             tags: tags as Record<string, unknown>[],
+            templates: templates as Record<string, unknown>[],
           },
         });
         const violations = {
@@ -84,7 +88,9 @@ export function registerDiffTools(server: McpServer, registered: ToolMeta[]) {
             { violations },
           );
         }
-        const diff = diffStates(desired, current);
+        const coreWebVitals = deferToExistingCollector(desired, current, spec);
+        const diff = diffStates(coreWebVitals.desired, current);
+        diff.warnings.push(...coreWebVitals.warnings);
 
         const audit_warning = await tryAudit("diff_generated", {
           spec_path,

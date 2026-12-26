@@ -6,6 +6,7 @@ import { validateSpec } from "../spec/validateSpec.js";
 import { toDesiredState } from "../planner/desiredState.js";
 import { toCurrentState } from "../planner/currentState.js";
 import { diffStates } from "../planner/diff.js";
+import { deferToExistingCollector } from "../planner/coreWebVitals.js";
 import { applyPlan, type Writers } from "../planner/applyPlan.js";
 import { buildGa4Admin } from "../ga4/adminClient.js";
 import { buildGtm } from "../gtm/tagManagerClient.js";
@@ -16,6 +17,7 @@ import { listBuiltInVariables, enableBuiltIn } from "../gtm/builtInVariables.js"
 import { listVariables, upsertVariable } from "../gtm/variables.js";
 import { listTriggers, upsertTrigger } from "../gtm/triggers.js";
 import { listTags, upsertTag } from "../gtm/tags.js";
+import { importGalleryTemplate, listTemplates } from "../gtm/templates.js";
 import { findByName, createWorkspace, workspaceCapacity } from "../gtm/workspaces.js";
 import { workspacePath } from "../gtm/idPaths.js";
 import { assertWorkspaceSafe } from "../safety/workspaceGuards.js";
@@ -80,7 +82,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
 
   // ---------------- apply_gtm_workspace_changes ----------------
   const agDesc =
-    "[dry-run-capable write] Upserts approved variables, triggers, and tags into the given non-live workspace. Defaults to dry_run: true. Never deletes. Never modifies consent unless approved in spec.";
+    "[dry-run-capable write] Upserts approved variables, triggers, and tags into the given non-live workspace, plus the Core Web Vitals gallery template and tags unless the spec disables them. Defaults to dry_run: true. Never deletes. Never modifies consent unless approved in spec.";
   server.registerTool(
     "apply_gtm_workspace_changes",
     {
@@ -107,11 +109,12 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
         await assertAuditWritable();
         const gtm = await buildGtm("write");
 
-        const [builtInVariables, variables, triggers, tags] = await Promise.all([
+        const [builtInVariables, variables, triggers, tags, templates] = await Promise.all([
           listBuiltInVariables(gtm, account_id, container_id, workspace_id),
           listVariables(gtm, account_id, container_id, workspace_id),
           listTriggers(gtm, account_id, container_id, workspace_id),
           listTags(gtm, account_id, container_id, workspace_id),
+          listTemplates(gtm, account_id, container_id, workspace_id),
         ]);
 
         const desired = toDesiredState(spec);
@@ -125,10 +128,13 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
             variables: variables as Record<string, unknown>[],
             triggers: triggers as Record<string, unknown>[],
             tags: tags as Record<string, unknown>[],
+            templates: templates as Record<string, unknown>[],
           },
         });
 
-        const diff = diffStates(gtmOnlyDesired, current);
+        const coreWebVitals = deferToExistingCollector(gtmOnlyDesired, current, spec);
+        const diff = diffStates(coreWebVitals.desired, current);
+        diff.warnings.push(...coreWebVitals.warnings);
 
         const destructive = findDestructiveChanges({ creates: diff.creates, updates: diff.updates, deletes: [], archives: [] }, spec);
         if (destructive.length > 0) {
@@ -152,6 +158,10 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
             upsertTag(gtm, wsRef as string, payload as Record<string, unknown>, existing as Parameters<typeof upsertTag>[3]),
           enableBuiltIn: async (_unused: unknown, wsRef: unknown, name: unknown) =>
             enableBuiltIn(gtm, wsRef as string, name as string),
+          importTemplate: async (_unused: unknown, wsRef: unknown, template: unknown) => ({
+            action: "create",
+            entity: await importGalleryTemplate(gtm, wsRef as string, template as Parameters<typeof importGalleryTemplate>[2]),
+          }),
         };
 
         type RawGtmArr<T> = Array<{ name?: string } & Record<string, unknown>> & T[];
@@ -168,13 +178,14 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
               variables: variables as unknown as RawGtmArr<typeof variables[0]>,
               triggers: triggers as unknown as RawGtmArr<typeof triggers[0]>,
               tags: tags as unknown as RawGtmArr<typeof tags[0]>,
+              templates: templates as Record<string, unknown>[],
             },
           },
         });
 
         const audit_warning = await tryAudit("gtm_apply_summary", { account_id, container_id, workspace_id, dry_run, ...summary, details: undefined });
 
-        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary, audit_warning }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary, warnings: diff.warnings, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };
@@ -213,7 +224,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
         ]);
 
         const desired = toDesiredState(spec);
-        const ga4OnlyDesired = { ...desired, gtm: { builtInVariables: [], variables: [], triggers: [], tags: [] } };
+        const ga4OnlyDesired = { ...desired, gtm: { templates: [], builtInVariables: [], variables: [], triggers: [], tags: [] } };
         const current = toCurrentState({
           ga4: {
             customDimensions: customDimensions as Record<string, unknown>[],
@@ -241,6 +252,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
           upsertTrigger:  async () => ({ action: "unchanged", entity: {} }),
           upsertTag:      async () => ({ action: "unchanged", entity: {} }),
           enableBuiltIn:  async () => ({ action: "unchanged", entity: { type: "" } }),
+          importTemplate: async () => ({ action: "unchanged", entity: {} }),
         };
 
         type RawGa4Arr<T> = Array<{ name?: string } & Record<string, unknown>> & T[];

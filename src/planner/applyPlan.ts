@@ -10,6 +10,7 @@ import {
   desiredTriggerToGtmPayload,
   desiredTagToGtmPayload,
 } from "./apiPayloads.js";
+import { ALL_PAGES_TRIGGER, isCoreWebVitalsTemplate, templateTagType } from "./coreWebVitals.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Upsert<T = unknown> = (...args: any[]) => Promise<UpsertResult<T>>;
@@ -22,6 +23,7 @@ export interface Writers {
   upsertTrigger:         Upsert;
   upsertTag:             Upsert;
   enableBuiltIn:         Upsert;
+  importTemplate:        Upsert;
 }
 
 interface RawCurrent {
@@ -31,6 +33,7 @@ interface RawCurrent {
     keyEvents:        Array<{ name?: string; eventName?: string } & Record<string, unknown>>;
   };
   gtm: {
+    templates?:       Array<Record<string, unknown>>;
     builtInVariables: Array<{ name?: string; type?: string } & Record<string, unknown>>;
     variables:        Array<{ name?: string } & Record<string, unknown>>;
     triggers:         Array<{ name?: string; triggerId?: string } & Record<string, unknown>>;
@@ -57,14 +60,18 @@ export interface ApplyPlanResult {
 }
 
 const GA4_KINDS = new Set(["ga4_custom_dimension", "ga4_custom_metric", "ga4_key_event"]);
-const GTM_KINDS = new Set(["gtm_built_in_variable", "gtm_variable", "gtm_trigger", "gtm_tag"]);
+const GTM_KINDS = new Set(["gtm_template", "gtm_built_in_variable", "gtm_variable", "gtm_trigger", "gtm_tag"]);
 
 export async function applyPlan(input: ApplyPlanInput): Promise<ApplyPlanResult> {
   const out: ApplyPlanResult = {
     applied: 0, skipped: 0, blocked: 0, unchanged: 0, callsMade: 0,
     details: [],
   };
-  const triggerIdsByName = collectTriggerIds(input.currentRaw.gtm.triggers);
+  const installedTemplate = input.currentRaw.gtm.templates?.find(isCoreWebVitalsTemplate);
+  const ids: ResolvedIds = {
+    triggerIdsByName: collectTriggerIds(input.currentRaw.gtm.triggers),
+    ...(installedTemplate ? { coreWebVitalsType: templateTagType(installedTemplate) } : {}),
+  };
 
   // Unchanged entities are already correct — no write needed, no skip claim.
   for (const e of input.diff.unchanged) {
@@ -93,7 +100,7 @@ export async function applyPlan(input: ApplyPlanInput): Promise<ApplyPlanResult>
     }
 
     try {
-      await dispatchWrite(e, input, triggerIdsByName, out);
+      await dispatchWrite(e, input, ids, out);
       out.applied++;
       out.details.push({ kind: e.kind, name: e.name, outcome: "applied" });
     } catch (err) {
@@ -105,10 +112,16 @@ export async function applyPlan(input: ApplyPlanInput): Promise<ApplyPlanResult>
   return out;
 }
 
+/** IDs known from the workspace, extended as entities are created. */
+interface ResolvedIds {
+  triggerIdsByName: Map<string, string>;
+  coreWebVitalsType?: string | undefined;
+}
+
 async function dispatchWrite(
   e: DiffEntity,
   input: ApplyPlanInput,
-  triggerIdsByName: Map<string, string>,
+  ids: ResolvedIds,
   out: ApplyPlanResult,
 ): Promise<void> {
   const { writers, ga4PropertyId, gtmWorkspaceRef, currentRaw } = input;
@@ -133,6 +146,12 @@ async function dispatchWrite(
       const payload = desiredKeyEventToGa4Payload(e.after as NormalizedGa4["keyEvents"][number]["config"]);
       out.callsMade++;
       await writers.upsertKeyEvent(undefined, ga4PropertyId, payload, existing);
+      return;
+    }
+    case "gtm_template": {
+      out.callsMade++;
+      const result = await writers.importTemplate(undefined, gtmWorkspaceRef, e.after);
+      ids.coreWebVitalsType = templateTagType(result.entity as Record<string, unknown>);
       return;
     }
     case "gtm_built_in_variable": {
@@ -160,7 +179,7 @@ async function dispatchWrite(
       });
       out.callsMade++;
       const result = await writers.upsertTrigger(undefined, gtmWorkspaceRef, payload, existing);
-      rememberTriggerId(triggerIdsByName, e.name, result.entity);
+      rememberTriggerId(ids.triggerIdsByName, e.name, result.entity);
       return;
     }
     case "gtm_tag": {
@@ -169,7 +188,7 @@ async function dispatchWrite(
         kind: "gtm_tag",
         name: e.name,
         config: e.after as NormalizedGtm["tags"][number]["config"],
-      }, triggerIdsByName);
+      }, ids.triggerIdsByName, ids.coreWebVitalsType);
       out.callsMade++;
       await writers.upsertTag(undefined, gtmWorkspaceRef, payload, existing);
       return;
@@ -191,7 +210,7 @@ function writeRank(e: DiffEntity): number {
 }
 
 function collectTriggerIds(triggers: RawCurrent["gtm"]["triggers"]): Map<string, string> {
-  const ids = new Map<string, string>();
+  const ids = new Map<string, string>([[ALL_PAGES_TRIGGER.name, ALL_PAGES_TRIGGER.id]]);
   for (const trigger of triggers) {
     if (typeof trigger.name === "string" && typeof trigger.triggerId === "string") {
       ids.set(trigger.name, trigger.triggerId);

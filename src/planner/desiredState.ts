@@ -1,4 +1,5 @@
 import type { McpExecutionSpec } from "../spec/mcpExecutionSpec.schema.js";
+import { coreWebVitalsEntities } from "./coreWebVitals.js";
 
 // ─── Canonical internal model ────────────────────────────────────────────────
 // All four files in this module (desiredState, currentState, diff, payloads)
@@ -23,6 +24,11 @@ export interface NormalizedGa4 {
 }
 
 export interface NormalizedGtm {
+  templates: Array<{
+    kind: "gtm_template";
+    name: string; // gallery "owner/repository"
+    config: { galleryOwner: string; galleryRepository: string; gallerySha: string };
+  }>;
   builtInVariables: Array<{ kind: "gtm_built_in_variable"; name: string; config: Record<string, never> }>;
   variables: Array<{
     kind: "gtm_variable";
@@ -98,7 +104,10 @@ export function toDesiredState(spec: McpExecutionSpec): NormalizedState {
     ),
   };
 
+  const coreWebVitals = coreWebVitalsEntities(spec);
+
   const gtm: NormalizedGtm = {
+    templates: coreWebVitals.templates,
     builtInVariables: sortByName(
       spec.gtm_web.built_in_variables.map((s) => ({
         kind: "gtm_built_in_variable" as const,
@@ -107,7 +116,7 @@ export function toDesiredState(spec: McpExecutionSpec): NormalizedState {
       })),
     ),
     variables: sortByName(
-      spec.gtm_web.data_layer_variables.map((dlv) => ({
+      [...spec.gtm_web.data_layer_variables.map((dlv) => ({
         kind: "gtm_variable" as const,
         name: dlv.name,
         config: {
@@ -115,10 +124,10 @@ export function toDesiredState(spec: McpExecutionSpec): NormalizedState {
           dlvName: dlv.data_layer_variable_name,
           dlvVersion: dlv.version,
         },
-      })),
+      })), ...coreWebVitals.variables],
     ),
     triggers: sortByName(
-      spec.gtm_web.triggers.map((t) => ({
+      [...spec.gtm_web.triggers.map((t) => ({
         kind: "gtm_trigger" as const,
         name: t.name,
         config: {
@@ -130,10 +139,10 @@ export function toDesiredState(spec: McpExecutionSpec): NormalizedState {
             value: f.value,
           })),
         },
-      })),
+      })), ...coreWebVitals.triggers],
     ),
     tags: sortByName(
-      spec.gtm_web.tags.map((t) => ({
+      [...spec.gtm_web.tags.map((t) => ({
         kind: "gtm_tag" as const,
         name: t.name,
         config: {
@@ -143,7 +152,7 @@ export function toDesiredState(spec: McpExecutionSpec): NormalizedState {
           trigger: t.trigger,
           params: t.params,
         },
-      })),
+      })), ...coreWebVitals.tags],
     ),
   };
 

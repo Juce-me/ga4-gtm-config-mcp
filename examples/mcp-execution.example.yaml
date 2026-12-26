@@ -150,6 +150,10 @@ gtm_web:
       - "refund"
     note: "Enable only when real revenue ecommerce is approved in the design plan. Do not create fake purchases or value=0 ecommerce events."
 
+  # On by default, even if this block is missing. Set to false to opt out (README section 7.6).
+  core_web_vitals:
+    enabled: true
+
 sgtm:
   enabled: false
   endpoint: "https://analytics.example.com"

@@ -24,6 +24,7 @@ function makeWriters(): Writers & { calls: string[] } {
     upsertVariable:        async () => { calls.push("gtmv");  return { action: "create", entity: {} }; },
     upsertTrigger:         async () => { calls.push("gtmt");  return { action: "create", entity: {} }; },
     upsertTag:             async () => { calls.push("gtmtg"); return { action: "create", entity: {} }; },
+    importTemplate:        async () => { calls.push("gtmtpl"); return { action: "create", entity: {} }; },
     enableBuiltIn:         async () => { calls.push("gtmbiv"); return { action: "create", entity: { type: "" } }; },
   };
 }

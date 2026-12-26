@@ -46,6 +46,70 @@ describe("validateSpec", () => {
     }));
   });
 
+  describe("custom event condition exceptions", () => {
+    const filters = [{ variable: "DLV - consent", operator: "equals" as const, value: "granted" }];
+
+    async function specWithException(trigger: string) {
+      const spec = await validSpec();
+      spec.gtm_web.triggers[1]!.filters = filters;
+      spec.validation!.custom_event_condition_exceptions = [{ trigger, reason: "Consent gate" }];
+      return spec;
+    }
+
+    it("allows the named trigger and warns with its reason", async () => {
+      const spec = await validSpec();
+      const name = spec.gtm_web.triggers[1]!.name;
+
+      const r = validateSpec(await specWithException(name));
+
+      expect(r.errors).toEqual([]);
+      expect(r.ok).toBe(true);
+      expect(r.warnings).toEqual([{
+        code: "CUSTOM_EVENT_CONDITION_EXCEPTION",
+        message: `Custom event trigger "${name}" is exempt from the event-name-only rule and has 1 filter condition(s). Reason: Consent gate`,
+        path: "gtm_web.triggers[1].filters",
+      }]);
+    });
+
+    it("still rejects every other trigger with filters", async () => {
+      const spec = await specWithException((await validSpec()).gtm_web.triggers[1]!.name);
+      spec.gtm_web.triggers[0]!.filters = filters;
+
+      const r = validateSpec(spec);
+
+      expect(r.ok).toBe(false);
+      expect(r.errors.map((e) => e.path)).toEqual(["gtm_web.triggers[0].filters"]);
+    });
+
+    it.each(["*", "CE - *", "ce - userevent", "CE - userevent ", "CE - user"])(
+      "treats %j as a literal name that does not match",
+      async (trigger) => {
+        const r = validateSpec(await specWithException(trigger));
+
+        expect(r.errors.map((e) => e.path)).toEqual(["gtm_web.triggers[1].filters"]);
+        expect(r.warnings).toEqual([]);
+      },
+    );
+
+    it("accepts an exception for a trigger that is not in the spec", async () => {
+      const spec = await specWithException("CE - live only");
+      spec.gtm_web.triggers[1]!.filters = [];
+
+      expect(validateSpec(spec)).toEqual({ ok: true, errors: [], warnings: [] });
+    });
+
+    it("does not relax the other guards", async () => {
+      const spec = await specWithException((await validSpec()).gtm_web.triggers[1]!.name);
+      spec.gtm_web.tags[0]!.type = "consent_initialization";
+      spec.gtm_web.tags[1]!.params.email = "{{DLV - email}}";
+
+      const codes = validateSpec(spec).errors.map((e) => e.code);
+
+      expect(codes).toContain("CONSENT_CHANGE_BLOCKED");
+      expect(codes).toContain("PII_DETECTED");
+    });
+  });
+
   it("rejects unsupported planner-facing GTM built-ins", async () => {
     const spec = await validSpec();
     spec.gtm_web.built_in_variables = ["Page URL", "Page Path", "Page Hostname", "Referrer", "Event", "Page Title"];

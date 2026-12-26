@@ -136,6 +136,24 @@ const SGTM = z.object({
   note: z.string().optional(),
 }).strict().optional();
 
+const NonBlank = z.string().refine((s) => s.trim() !== "", "must not be empty");
+
+// Trigger names are literal and matched exactly; there is no wildcard or global form.
+const CustomEventConditionExceptions = z.array(z.object({
+  trigger: NonBlank,
+  reason: NonBlank,
+}).strict()).superRefine((entries, ctx) => {
+  const seen = new Set<string>();
+  entries.forEach(({ trigger }, i) => {
+    if (seen.has(trigger)) {
+      ctx.addIssue({ code: "custom", message: `duplicate exception for trigger "${trigger}"`, path: [i, "trigger"] });
+    }
+    seen.add(trigger);
+  });
+});
+
+export type CustomEventConditionException = z.infer<typeof CustomEventConditionExceptions>[number];
+
 const Validation = z.object({
   forbidden_keys: z.object({
     exact: z.array(z.string()).default([]),
@@ -147,6 +165,7 @@ const Validation = z.object({
   destructive_change_guard: z.record(z.string(), z.unknown()).optional(),
   pii_guard: z.record(z.string(), z.unknown()).optional(),
   consent_change_guard: z.record(z.string(), z.unknown()).optional(),
+  custom_event_condition_exceptions: CustomEventConditionExceptions.optional(),
 }).strict().optional();
 
 export const McpExecutionSpec = z.object({

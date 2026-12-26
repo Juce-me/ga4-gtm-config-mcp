@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { listCustomDimensions, upsertCustomDimension } from "../src/ga4/customDimensions.js";
 import { listCustomMetrics, upsertCustomMetric } from "../src/ga4/customMetrics.js";
 import { listKeyEvents, upsertKeyEvent } from "../src/ga4/keyEvents.js";
+import { readProperty } from "../src/ga4/properties.js";
+import { listDataStreams } from "../src/ga4/streams.js";
 
 type Spy = { calls: string[] };
 function fake(spy: Spy, resource: "customDimensions" | "customMetrics" | "keyEvents") {
@@ -14,6 +16,28 @@ function fake(spy: Spy, resource: "customDimensions" | "customMetrics" | "keyEve
     },
   } as unknown as Parameters<typeof upsertCustomDimension>[0];
 }
+
+describe("ga4 property and stream reads", () => {
+  it.each(["1", "properties/1"])("readProperty requests properties/1 for %s", async (id) => {
+    const names: string[] = [];
+    const client = {
+      properties: { get: async (args: { name: string }) => { names.push(args.name); return { data: {} }; } },
+    } as unknown as Parameters<typeof readProperty>[0];
+
+    await readProperty(client, id);
+    expect(names).toEqual(["properties/1"]);
+  });
+
+  it.each(["1", "properties/1"])("listDataStreams requests parent properties/1 for %s", async (id) => {
+    const parents: string[] = [];
+    const client = {
+      properties: { dataStreams: { list: async (args: { parent: string }) => { parents.push(args.parent); return { data: {} }; } } },
+    } as unknown as Parameters<typeof listDataStreams>[0];
+
+    await listDataStreams(client, id);
+    expect(parents).toEqual(["properties/1"]);
+  });
+});
 
 describe("ga4 upsert helpers", () => {
   it("normalizes bare property IDs for GA4 Admin list parents", async () => {

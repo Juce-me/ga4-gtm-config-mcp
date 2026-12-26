@@ -86,10 +86,10 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 
 ## Current state
 
-- Meaning: Raw GA4 and GTM list responses normalized into the desired-state model, with event names read from trigger conditions and tag trigger IDs resolved to names; only a tag's first firing trigger is kept.
+- Meaning: Raw GA4 and GTM list responses normalized into the desired-state model, with tag trigger IDs resolved to names and the event name taken from the first plain event-name equality in a customEvent trigger while every other condition stays a filter; only a tag's first firing trigger is kept.
 - Aliases: "live" in [src/tools/diffTools.ts](../src/tools/diffTools.ts) `live_custom_event_trigger_conditions`.
 - Entry points: [src/planner/currentState.ts](../src/planner/currentState.ts) `toCurrentState`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `diff_ga4_gtm_state`; [src/tools/applyTools.ts](../src/tools/applyTools.ts) `apply_gtm_workspace_changes`, `apply_ga4_admin_changes`.
-- Contracts and tests: [tests/planner.currentState.test.ts](../tests/planner.currentState.test.ts) event name, trigger name and tag parameter resolution; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) operator reads, including legacy uppercase types and negated or case-insensitive conditions.
+- Contracts and tests: [tests/planner.currentState.test.ts](../tests/planner.currentState.test.ts) event name, trigger name and tag parameter resolution; [tests/triggerRules.test.ts](../tests/triggerRules.test.ts) which conditions become the event name; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) operator reads, including legacy uppercase types and negated or case-insensitive conditions.
 - Relationships: depends on Desired state; depends on API payloads; consumes GA4 Admin access; consumes GTM access.
 - ownership: unknown.
 - Verified on 2026-12-26.
@@ -99,7 +99,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 - Meaning: A pure comparison by entity name that sorts desired entities into creates, updates and unchanged; current-only entities are ignored, and skipped, blocked and warnings are always returned empty.
 - Aliases: "change set" in [README.md](../README.md) `Workflows`.
 - Entry points: [src/planner/diff.ts](../src/planner/diff.ts) `diffStates`, `Diff`, `DiffEntity`; [src/tools/diffTools.ts](../src/tools/diffTools.ts) `registerDiffTools`, `diff_ga4_gtm_state`.
-- Contracts and tests: [tests/diff.test.ts](../tests/diff.test.ts) classification and stable ordering; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) triggers written by this server diff as unchanged; no direct test found for a tag round trip or for the diff tool handler.
+- Contracts and tests: [tests/diff.test.ts](../tests/diff.test.ts) classification and stable ordering; [tests/triggerOperators.test.ts](../tests/triggerOperators.test.ts) triggers written by this server diff as unchanged; no direct test found for a tag round trip; [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) covers the diff tool handler only when auditing fails.
 - Relationships: consumes Desired state; consumes Current state.
 - ownership: unknown.
 - Verified on 2026-12-26.
@@ -179,7 +179,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 - Meaning: Default-deny checks before container-version creation and publishing that return every failing reason, not just the first.
 - Aliases: "Version guard / publish guard" in [README.md](../README.md) `8. Safety rules`.
 - Entry points: [src/safety/versionGuards.ts](../src/safety/versionGuards.ts) `gateVersionCreation`, `GateResult`; [src/safety/publishGuards.ts](../src/safety/publishGuards.ts) `gatePublish`; [src/tools/versionTools.ts](../src/tools/versionTools.ts) `registerVersionTools`; [src/tools/publishTools.ts](../src/tools/publishTools.ts) `registerPublishTools`.
-- Contracts and tests: [tests/versionGuards.test.ts](../tests/versionGuards.test.ts) spec flag, token, live workspace, multiple reasons; [tests/publishGuards.test.ts](../tests/publishGuards.test.ts) spec flag, token, environment, operator request, report content; [tests/gatedTools.validation.test.ts](../tests/gatedTools.validation.test.ts) invalid specs block both tools before GTM; [src/safety/approvalGate.ts](../src/safety/approvalGate.ts) `requireApprovalToken` is tested but not called by any tool; [README.md](../README.md) `8. Safety rules`. Any non-empty approval token passes, the diff report only has to exist, and the version tool always passes 0 blocked items.
+- Contracts and tests: [tests/versionGuards.test.ts](../tests/versionGuards.test.ts) spec flag, token, live workspace, multiple reasons; [tests/publishGuards.test.ts](../tests/publishGuards.test.ts) spec flag, token, environment, operator request, report content; [tests/gatedTools.validation.test.ts](../tests/gatedTools.validation.test.ts) invalid specs block both tools before GTM; [README.md](../README.md) `8. Safety rules`. Any non-empty approval token passes, the diff report only has to exist, and the version tool always passes 0 blocked items.
 - Relationships: consumes Execution spec; consumes Spec validation; depends on MCPError; depends on GTM access.
 - ownership: unknown.
 - Verified on 2026-12-26.
@@ -199,7 +199,7 @@ This is a navigation aid that describes current behaviour. [AGENTS.md](../AGENTS
 - Meaning: Appends redacted JSON lines to a daily UTC-dated file in the package root's .audit directory, whatever the working directory is.
 - Aliases: "local audit log" in [README.md](../README.md) `10. Troubleshooting`.
 - Entry points: [src/safety/auditLog.ts](../src/safety/auditLog.ts) `audit`, `assertAuditWritable`, `tryAudit`, `AuditEvent`; [src/safety/auditDir.ts](../src/safety/auditDir.ts) `AUDIT_DIR`.
-- Contracts and tests: [tests/auditLog.test.ts](../tests/auditLog.test.ts) location, redaction, append, preflight and warning behaviour; [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) write tools make no Google call when the log is unwritable, audit_warning when the outcome is already decided; [src/safety/auditLog.ts](../src/safety/auditLog.ts) `AuditEvent` emitted by tools: `diff_generated`, `workspace_created`, `workspace_reused`, `workspace_blocked`, `gtm_apply_summary`, `ga4_apply_summary`, `version_created`, `version_blocked`, `publish_blocked`, `publish_succeeded`; declared but never emitted: `spec_loaded`, `validation_passed`, `validation_failed`, `workspace_capacity_checked`; [README.md](../README.md) `8. Safety rules`. Apply calls rejected by a guard leave no event, and the diff tool has no writability check, so it throws after its Google reads if the log is unwritable.
+- Contracts and tests: [tests/auditLog.test.ts](../tests/auditLog.test.ts) location, redaction, append, preflight and warning behaviour; [tests/tools.auditUnavailable.test.ts](../tests/tools.auditUnavailable.test.ts) write tools make no Google call when the log is unwritable or storage is full, audit_warning when the outcome is already decided; [tests/auditCleanup.test.ts](../tests/auditCleanup.test.ts) test cleanup refuses to delete the real log; [src/safety/auditLog.ts](../src/safety/auditLog.ts) `AuditEvent` emitted by tools: `diff_generated`, `workspace_created`, `workspace_reused`, `workspace_blocked`, `gtm_apply_summary`, `ga4_apply_summary`, `version_created`, `version_blocked`, `publish_blocked`, `publish_succeeded`; [README.md](../README.md) `8. Safety rules`. Apply calls rejected by a guard leave no event, and the diff tool has no writability check, so it returns its diff with audit_warning if the event cannot be recorded.
 - Relationships: depends on Redaction; depends on MCPError.
 - ownership: unknown.
 - Verified on 2026-12-26.

@@ -22,7 +22,7 @@ import { assertWorkspaceSafe } from "../safety/workspaceGuards.js";
 import { gateConsentChange } from "../safety/consentGuards.js";
 import { findDestructiveChanges } from "../safety/destructiveChangeGuards.js";
 import { MCPError } from "../utils/errors.js";
-import { audit } from "../safety/auditLog.js";
+import { assertAuditWritable, tryAudit } from "../safety/auditLog.js";
 import type { ToolMeta } from "../safety/toolMetadataGuards.js";
 
 export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
@@ -42,6 +42,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
     },
     async ({ account_id, container_id, workspace_name, reuse_existing }) => {
       try {
+        await assertAuditWritable();
         const gtm = await buildGtm("write");
         const cap = await workspaceCapacity(gtm, account_id, container_id);
 
@@ -51,22 +52,22 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
             if (existing.workspaceId) {
               assertWorkspaceSafe({ workspaceId: existing.workspaceId, name: existing.name ?? "" });
             }
-            await audit("workspace_reused", { account_id, container_id, workspace_id: existing.workspaceId });
-            return { content: [{ type: "text", text: JSON.stringify({ action: "reused", workspace: existing }, null, 2) }] };
+            const audit_warning = await tryAudit("workspace_reused", { account_id, container_id, workspace_id: existing.workspaceId });
+            return { content: [{ type: "text", text: JSON.stringify({ action: "reused", workspace: existing, audit_warning }, null, 2) }] };
           }
         }
 
         if (!cap.capacityOk) {
-          await audit("workspace_blocked", { account_id, container_id, reason: "capacity" });
-          throw new MCPError("WORKSPACE_CAPACITY_BLOCKED", `GTM container has ${cap.existing}/${cap.max} workspaces. Delete or merge one before creating.`);
+          const audit_warning = await tryAudit("workspace_blocked", { account_id, container_id, reason: "capacity" });
+          throw new MCPError("WORKSPACE_CAPACITY_BLOCKED", `GTM container has ${cap.existing}/${cap.max} workspaces. Delete or merge one before creating.`, { audit_warning });
         }
 
         const created = await createWorkspace(gtm, account_id, container_id, workspace_name);
         if (created.workspaceId) {
           assertWorkspaceSafe({ workspaceId: created.workspaceId, name: created.name ?? "" });
         }
-        await audit("workspace_created", { account_id, container_id, workspace_id: created.workspaceId });
-        return { content: [{ type: "text", text: JSON.stringify({ action: "created", workspace: created }, null, 2) }] };
+        const audit_warning = await tryAudit("workspace_created", { account_id, container_id, workspace_id: created.workspaceId });
+        return { content: [{ type: "text", text: JSON.stringify({ action: "created", workspace: created, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };
@@ -103,6 +104,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
 
         // Workspace safety: refuse the live workspace.
         assertWorkspaceSafe({ workspaceId: workspace_id, name: "" });
+        await assertAuditWritable();
         const gtm = await buildGtm("write");
 
         const [builtInVariables, variables, triggers, tags] = await Promise.all([
@@ -170,9 +172,9 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
           },
         });
 
-        await audit("gtm_apply_summary", { account_id, container_id, workspace_id, dry_run, ...summary, details: undefined });
+        const audit_warning = await tryAudit("gtm_apply_summary", { account_id, container_id, workspace_id, dry_run, ...summary, details: undefined });
 
-        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };
@@ -202,6 +204,7 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
         const v = validateSpec(spec);
         if (!v.ok) throw new MCPError("SPEC_INVALID", "Spec failed semantic validation", { errors: v.errors });
 
+        await assertAuditWritable();
         const ga4 = await buildGa4Admin("write");
         const [customDimensions, customMetrics, keyEvents] = await Promise.all([
           listCustomDimensions(ga4, ga4_property_id),
@@ -257,9 +260,9 @@ export function registerApplyTools(server: McpServer, registered: ToolMeta[]) {
           },
         });
 
-        await audit("ga4_apply_summary", { ga4_property_id, dry_run, ...summary, details: undefined });
+        const audit_warning = await tryAudit("ga4_apply_summary", { ga4_property_id, dry_run, ...summary, details: undefined });
 
-        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary }, null, 2) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ dry_run, ...summary, audit_warning }, null, 2) }] };
       } catch (e) {
         if (e instanceof MCPError) {
           return { content: [{ type: "text", text: JSON.stringify(e.toJSON(), null, 2) }], isError: true };

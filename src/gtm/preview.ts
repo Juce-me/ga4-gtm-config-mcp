@@ -1,4 +1,5 @@
 import type { tagmanager_v2 } from "googleapis";
+import { workspacePath } from "./idPaths.js";
 
 /**
  * Returns the workspace metadata + a fixed manual validation checklist.
@@ -16,7 +17,7 @@ export async function getPreviewInfo(
   workspaceId: string,
 ) {
   const res = await gtm.accounts.containers.workspaces.get({
-    path: `accounts/${accountId}/containers/${containerId}/workspaces/${workspaceId}`,
+    path: workspacePath(accountId, containerId, workspaceId),
   });
   return {
     workspace: res.data,
@@ -27,7 +28,7 @@ export async function getPreviewInfo(
 export function manualValidationChecklist(): string[] {
   return [
     "Open Tag Assistant Companion in Chrome and enter the GTM container ID.",
-    "Trigger the userevent pageview from the staging page and verify GA4 - Page View fires.",
+    "Trigger the page view dataLayer event from the staging page (\"pageview\" in the example spec) and verify GA4 - Page View fires.",
     "Trigger one userevent event per approved event_name and verify GA4 - User Event fires with the right params.",
     "In GA4 DebugView, confirm each event arrives with the expected parameters and no PII.",
     "If ecommerce is enabled, validate at least one ecommerce event end-to-end.",

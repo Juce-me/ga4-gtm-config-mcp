@@ -1,4 +1,5 @@
 import type { NormalizedGa4, NormalizedGtm } from "./desiredState.js";
+import { operatorToApiType } from "./triggerOperators.js";
 
 export type GtmParameter = { type: string; key?: string; value?: string; list?: GtmParameter[]; map?: GtmParameter[] };
 export type GtmCondition = { type: string; parameter: GtmParameter[] };
@@ -7,14 +8,6 @@ const TRIGGER_TYPE_MAP: Record<string, string> = {
   custom_event: "customEvent",
   page_view: "pageview",
   history_change: "historyChange",
-};
-
-const OPERATOR_TYPE_MAP: Record<string, string> = {
-  equals: "EQUALS",
-  contains: "CONTAINS",
-  starts_with: "STARTS_WITH",
-  ends_with: "ENDS_WITH",
-  matches_regex: "MATCHES_REGEX",
 };
 
 const BUILT_IN_VARIABLE_TYPES: Record<string, string> = {
@@ -126,7 +119,7 @@ export function desiredTagToGtmPayload(tg: NormalizedGtm["tags"][number], trigge
 
 function condition(operator: string, arg0: string, arg1: string): GtmCondition {
   return {
-    type: OPERATOR_TYPE_MAP[operator] ?? operator.toUpperCase(),
+    type: operatorToApiType(operator),
     parameter: [
       { type: "template", key: "arg0", value: arg0 },
       { type: "template", key: "arg1", value: arg1 },

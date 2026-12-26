@@ -29,4 +29,21 @@ describe("gtm.preview.getPreviewInfo", () => {
     expect(r.manualChecklist.length).toBe(5);
     expect((r.workspace as { workspaceId: string }).workspaceId).toBe("7");
   });
+
+  it.each([
+    ["bare IDs", "1", "2", "7"],
+    ["resource names", "accounts/1", "accounts/1/containers/2", "accounts/1/containers/2/workspaces/7"],
+  ])("requests the full workspace path for %s", async (_form, accountId, containerId, workspaceId) => {
+    const paths: string[] = [];
+    const fakeGtm = {
+      accounts: {
+        containers: {
+          workspaces: { get: async (args: { path: string }) => { paths.push(args.path); return { data: {} }; } },
+        },
+      },
+    } as unknown as Parameters<typeof getPreviewInfo>[0];
+
+    await getPreviewInfo(fakeGtm, accountId, containerId, workspaceId);
+    expect(paths).toEqual(["accounts/1/containers/2/workspaces/7"]);
+  });
 });

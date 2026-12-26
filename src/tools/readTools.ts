@@ -20,8 +20,6 @@ import { listVariables } from "../gtm/variables.js";
 import { listTriggers } from "../gtm/triggers.js";
 import { listTags } from "../gtm/tags.js";
 
-export type { ToolMeta };
-
 export function registerReadTools(server: McpServer, registered: ToolMeta[]) {
   const description =
     "[read-only] Loads and returns the parsed mcp-execution.yaml at the given path. Does not call any Google API.";
@@ -50,7 +48,7 @@ export function registerReadTools(server: McpServer, registered: ToolMeta[]) {
   registered.push({ name: "read_mcp_execution_spec", description, hasApprovalToken: false });
 
   const ga4Desc =
-    "[read-only] Returns normalized GA4 property, streams, custom dimensions, custom metrics, key events, and Measurement Protocol secret metadata only. Never returns secret values.";
+    "[read-only] Returns raw GA4 property, streams, custom dimensions, custom metrics, key events, and Measurement Protocol secret metadata only. Never returns secret values.";
   server.registerTool(
     "read_ga4_state",
     {
@@ -88,7 +86,7 @@ export function registerReadTools(server: McpServer, registered: ToolMeta[]) {
   registered.push({ name: "read_ga4_state", description: ga4Desc, hasApprovalToken: false });
 
   const gtmDesc =
-    "[read-only] Returns normalized GTM container state for the given account/container, including workspace capacity.";
+    "[read-only] Returns raw GTM container state for the given account/container, including workspace capacity.";
   server.registerTool(
     "read_gtm_state",
     {

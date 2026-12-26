@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { describe, it, expect, afterAll, beforeEach } from "vitest";
+import { writeFileSync, rmSync } from "node:fs";
 import { gatePublish } from "../src/safety/publishGuards.js";
+import { makeScratchDir } from "./setup/scratchDir.js";
 
 describe("publishGuards.gatePublish", () => {
-  const tmp = "tests/.tmp-publish-guard";
+  const tmp = makeScratchDir("publish-guard-");
 
   const okInput = () => ({
     spec: { execution: { publish_allowed: true }, target: { environment: "prod" } } as any,
@@ -16,9 +17,11 @@ describe("publishGuards.gatePublish", () => {
   });
 
   beforeEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
-    mkdirSync(tmp, { recursive: true });
     writeFileSync(`${tmp}/validation.txt`, "passed", "utf8");
+  });
+
+  afterAll(() => {
+    rmSync(tmp, { recursive: true, force: true });
   });
 
   it("passes when every condition is satisfied", async () => {

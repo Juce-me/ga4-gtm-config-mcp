@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildLoginArgs,
@@ -9,8 +8,9 @@ import {
   validateClientFile,
 } from "../src/auth/setupWizard.js";
 import { ALL_LOGIN_SCOPES } from "../src/auth/scopes.js";
+import { makeScratchDir } from "./setup/scratchDir.js";
 
-const dir = mkdtempSync(join(tmpdir(), "setup-wizard-"));
+const dir = makeScratchDir("setup-wizard-");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function write(name: string, body: unknown): string {

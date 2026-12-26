@@ -127,8 +127,8 @@ Every tool description begins with an explicit safety label. Only the two `_gate
 | `read_mcp_execution_spec` | `[read-only]` | Loads and returns the parsed `mcp-execution.yaml`. No Google API call. |
 | `validate_mcp_execution_spec` | `[read-only]` | Runs schema + semantic validation; returns `ok`/`warnings`/`errors`. No Google API call. |
 | `summarize_mcp_execution_spec` | `[read-only]` | Human-readable summary including all four gate booleans. |
-| `read_ga4_state` | `[read-only]` | Normalized GA4 property/streams/dimensions/metrics/key events + MP secret **metadata only** (never values). |
-| `read_gtm_state` | `[read-only]` | Normalized GTM container state including workspace capacity. |
+| `read_ga4_state` | `[read-only]` | GA4 property/streams/dimensions/metrics/key events as returned by the API, + MP secret **metadata only** (never values). |
+| `read_gtm_state` | `[read-only]` | GTM workspaces and workspace capacity, plus the built-in variables/variables/triggers/tags of `workspace_id` when given, as returned by the API. |
 | `diff_ga4_gtm_state` | `[read-only]` | Reads current state, normalizes the spec, returns a deterministic diff. No writes. |
 | `create_gtm_workspace` | `[write — non-live workspace only]` | Creates a new GTM workspace. Blocks at capacity or against the live/default workspace. |
 | `apply_gtm_workspace_changes` | `[dry-run-capable write]` | Upserts approved variables/triggers/tags into a non-live workspace. Defaults to `dry_run: true`. Never deletes; never modifies consent unless approved. |
@@ -147,11 +147,11 @@ Every tool description begins with an explicit safety label. Only the two `_gate
 
 **7.4 Container version creation (gated)** — `create_gtm_container_version_gated` requires `spec_path`, `account_id`, `container_id`, `workspace_id`, `approval_token`, `diff_report_path`, and `version_name`. The gate returns **all** failing reasons. Note: creating a version removes the workspace, and publishing remains separately blocked.
 
-**7.5 Publish (gated)** — `publish_gtm_version_gated` requires all of the above plus `validation_report_path`, `environment`, `operator_requested_publish`, **and** `INCLUDE_PUBLISH_SCOPE=1` in the environment. Refuses unless every condition passes.
+**7.5 Publish (gated)** — `publish_gtm_version_gated` requires `spec_path`, `account_id`, `container_id`, `version_id`, `approval_token`, `validation_report_path` (a file whose only content is `passed`), `environment` (must match the spec's `target.environment`), and `operator_requested_publish: true`. It also requires `publish_allowed: true` in the spec **and** `INCLUDE_PUBLISH_SCOPE=1` in the server environment. Refuses unless every condition passes.
 
 ## 8. Safety rules
 
-Each guard is a pure, unit-tested function; the apply/gated tools layer them defensively.
+Each guard is a unit-tested function, pure except that the version gate checks that its diff report exists and the publish gate reads its validation report; the apply/gated tools layer them defensively.
 
 - **Tool metadata guard** — every registered tool's description must start with an approved label and contain no instructional/bypass language; `[gated*]` tools must require `approval_token`. Enforced at boot **and** in tests.
 - **PII guard** — rejects forbidden parameter keys, full URLs with query strings, and high-cardinality custom dimensions (e.g. `user_id`).
@@ -159,14 +159,14 @@ Each guard is a pure, unit-tested function; the apply/gated tools layer them def
 - **UA-field guard** — Universal Analytics params (`event_category`, `event_action`, …) are rejected with a semantic error.
 - **Per-event-tag guard** — flags the "one GA4 tag per event" anti-pattern; requires the reusable `{{DLV - event_name}}` path.
 - **Consent guard** — blocks any consent tag/initialization/settings change unless `validation.consent_change_guard.modify_consent_settings: true`. Re-checked at the apply boundary.
-- **Workspace guard** — unconditionally rejects the live/default workspace (`workspaceId: "0"` or name `"Default Workspace"`); enforces the GTM 3-workspace-per-container cap; detects name collisions.
+- **Workspace guard** — unconditionally rejects the live/default workspace (`workspaceId: "0"` or name `"Default Workspace"`); enforces the GTM 3-workspace-per-container cap. It does not detect name collisions.
 - **Destructive-change guard** — deletes are blocked unless `destructive_changes_allowed: true`; archives are `API_UNSUPPORTED` regardless.
 - **Version guard / publish guard** — multi-condition, default-deny gates that surface **every** failing reason at once (spec flag, approval token, diff/validation report, environment match, publish-scope presence).
 - **Custom Event trigger rule** — a `custom_event` trigger must match on its event name alone. `validate_mcp_execution_spec` rejects any `custom_event` trigger with `filters`, and `diff_ga4_gtm_state` fails if the desired or live workspace has one with more than the event-name condition, reporting live condition counts as `live_custom_event_trigger_conditions`. Extra conditions stopped GA4 `collect` requests from firing in production.
-- **Write payload guardrails** — non-dry-run apply converts normalized desired state into GA Admin / GTM API request bodies at the write boundary, including GTM trigger-ID resolution for tags. Tags with unresolved trigger names are blocked before any tag write.
+- **Write payload guardrails** — non-dry-run apply converts normalized desired state into GA Admin / GTM API request bodies at the write boundary, including GTM trigger-ID resolution for tags. A tag with an unresolved trigger name is blocked individually; other entities, including other tags, may already have been written. A dry run does not resolve triggers and reports such a tag as `skipped`.
 - **Dangerous-tool revalidation** — container-version creation and publish re-run semantic validation against the current spec before any Google API call.
-- **Dry-run default** — every write tool defaults to `dry_run: true`, making zero API write calls until explicitly disabled.
-- **Audit log** — one JSON line per safety event to `.audit/audit-YYYY-MM-DD.log` (gitignored), every payload passed through the redactor.
+- **Dry-run default** — `apply_gtm_workspace_changes` and `apply_ga4_admin_changes` default to `dry_run: true`, making zero API write calls until explicitly disabled. The other write tools have no dry run: `create_gtm_workspace` writes immediately, and the `_gated` tools rely on their gates.
+- **Audit log** — one JSON line per safety event to `<package root>/.audit/audit-YYYY-MM-DD.log` (gitignored) regardless of the working directory, every payload passed through the redactor. Before any Google API call, write tools check that they can open the daily log and can write, flush and remove a temporary probe file beside it; existing records are not modified. `diff_ga4_gtm_state` has no such check: if its event cannot be recorded, it still returns the diff, with an `audit_warning`.
 
 ## 9. Known limitations
 
@@ -175,7 +175,7 @@ Each guard is a pure, unit-tested function; the apply/gated tools layer them def
 - **GA Admin archive operations are unsupported** — archiving custom dimensions/metrics/key events returns `API_UNSUPPORTED`; no `archive*` functions are exported. Upserts that would change immutable fields (`parameterName`, `scope`) also throw `API_UNSUPPORTED` rather than failing mid-call.
 - **Measurement Protocol secrets** — listing returns names/display names only; secret values are stripped at the wrapper boundary and never echoed.
 - **GTM 3-workspace-per-container cap** — `create_gtm_workspace` blocks with `WORKSPACE_CAPACITY_BLOCKED` when full; an existing workspace must be merged or deleted first.
-- **Diff over-reports `update` for GTM triggers and tags** — current state lacks resolved trigger event names and human-readable trigger names (GTM returns numeric `firingTriggerId`s). The `create`/`unchanged` paths and determinism are unaffected; ID→name resolution is a planned refinement.
+- **Tag diffs are approximate** — only a tag's first firing trigger is compared, so additional live firing triggers are not reported as drift, while any live tag parameter the spec cannot express (for example `sendEcommerceData`) is reported as an `update`. Applying an update sends only the spec's parameters and single trigger.
 
 ## 10. Troubleshooting
 
@@ -183,6 +183,8 @@ Each guard is a pure, unit-tested function; the apply/gated tools layer them def
 - **ADC is unavailable or invalid** — run the documented `npm run login` form appropriate to the credential source, or configure a valid standard ADC source with `GOOGLE_APPLICATION_CREDENTIALS`, then restart the MCP host.
 - **GA4/GTM returns `PERMISSION_DENIED` or a target is not visible** — inspect only a sanitized reason. A `403` may mean a missing GA4/GTM role, insufficient OAuth scope, a disabled API, consumer/quota policy, or organization policy. A `404` may mean the target ID is wrong or invisible to the ADC identity. OAuth scopes and ADC do not add GA4/GTM product access.
 - **`PERMISSION_DENIED` mentioning `INCLUDE_PUBLISH_SCOPE`** — you requested a publish-scoped operation without `INCLUDE_PUBLISH_SCOPE=1`. This is intentional; set it only if you mean to allow publishing.
+- **`PERMISSION_DENIED` with `reason: "audit_log_unavailable"`** — the local audit log is not writable and no Google write was made. `cause` holds the system error code. Make `<package root>/.audit` writable by the user running the server, or free disk space or quota if `cause` is `ENOSPC` or `EDQUOT`, then retry.
+- **`audit_warning` in a tool response** — it concerns recording only: the audit event was not written, and the rest of the response is unaffected. It does not mean that Google accepted a change, because dry runs, reused workspaces, fully blocked applies and diffs also return successfully. To learn what happened, read the response itself: for the apply tools, `dry_run`, `applied`, `blocked` and the per-entity `details`; for `create_gtm_workspace`, `action` (`created` or `reused`); for the gated tools, `version` or `published`. On a blocked call the warning is in `error.details.audit_warning`. Do not retry operations that were applied just because auditing failed. Keep any returned IDs and fix `<package root>/.audit` (access or free space).
 - **`VERSION_CREATION_BLOCKED` / `PUBLISH_BLOCKED`** — the response lists every unmet condition. Resolve all of them (spec flag, approval token, report paths, environment) — there is no single override.
 - **`WORKSPACE_UNSAFE`** — you targeted `workspaceId: "0"` or the default workspace. Create or target a dedicated non-live workspace.
 - **`get_gtm_preview_info` returns only a checklist with a `note`** — the GTM API was unreachable (e.g. auth not configured). The manual checklist is still valid; configure credentials to get live workspace metadata.

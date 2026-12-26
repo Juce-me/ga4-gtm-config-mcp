@@ -98,9 +98,9 @@ const Trigger = z.object({
   filters: z.array(TriggerFilter).default([]),
 }).strict();
 
-// Tag.type is kept as a free string so disallowed types (e.g. "consent_initialization",
-// any UA-era type) parse successfully and are caught by the semantic validator with the
-// right error code, instead of failing at schema level with a generic SPEC_INVALID.
+// Tag.type is kept as a free string so consent types (e.g. "consent_initialization")
+// parse successfully and are caught by the semantic validator with the right error
+// code, instead of failing at schema level with a generic SPEC_INVALID.
 const Tag = z.object({
   name: z.string(),
   type: z.string(),
